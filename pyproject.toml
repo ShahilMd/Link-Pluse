@@ -1,0 +1,32 @@
+[project]
+name = "linkpulse"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+
+dependencies = [
+    "alembic>=1.20.0",
+    "fastapi[standard]>=0.143.0",
+    "httpx>=0.28.1",
+    "psycopg[binary]>=3.3.6",
+    "pydantic-settings>=2.15.0",
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+    "sqlalchemy>=2.1.4",
+]
+
+[dependency-groups]
+dev = [
+    "poethepoet>=0.48.0",
+]
+
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.poe.tasks]
+dev = "uvicorn app.main:app --port 5001 --reload"
+db-upgrade = "alembic upgrade head"
+db-downgrade = "alembic downgrade -1"
+db-current = "alembic current"
