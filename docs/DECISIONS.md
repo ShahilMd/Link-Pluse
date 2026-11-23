@@ -38,6 +38,9 @@ A decision is ready to accept when its options, consequence, affected requiremen
 | D-16 | Accepted target | Privacy-safe click event storage (raw user agent removed) | Shahil; before any new analytics collection |
 | D-17 | Accepted target | Redirect failure contract (a resolved redirect is always served) | Shahil; before P1 release |
 | D-18 | Accepted target | Test schema is built by the migration chain, not create_all | Shahil; before P1 release |
+| D-19 | Accepted target | Deep linking only inside another app's web view | Shahil; before P3 release |
+| D-20 | Accepted target | Funnel events are excluded from the click count | Shahil; before P3 release |
+| D-21 | Accepted target | Platform rules are data, and an adapter is withdrawn by disabling it | Shahil; before P3 release |
 
 Dates are planning gates from the PRD, not claims that work has been completed.
 
@@ -194,6 +197,30 @@ Dates are planning gates from the PRD, not claims that work has been completed.
 **Decision:** The test database is rebuilt from the Alembic chain on every session instead of `create_all`. The version stamp is cleared first, because it is not part of the model metadata.
 
 **Options considered:** keep `create_all`; run migrations once manually; rebuild from migrations per session. **Reasoning:** testing against the migrated schema proves the migrations apply on a fresh database and keeps the models honest. **Tradeoff:** a session start is slightly slower. **Verification evidence:** the suite passes after a full rebuild, and CI rehearses upgrade, downgrade and upgrade. **Review trigger:** a migration that cannot run on a fresh database. **References:** ROADMAP G1, DATABASE_SCHEMA.md §3.
+
+### D-19 — Deep linking only inside another app's web view
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** A tap is routed into the destination app only when it happened inside another app's web view (a detected source app, or an embedded Android web view). Android receives an `intent://` redirect that escapes the web view; iOS receives an interstitial that attempts the app scheme and offers a manual button. Every other context, including an ordinary mobile browser, receives a plain redirect.
+
+**Options considered:** always route to the app; never route; route only inside web views. **Reasoning:** in an ordinary browser the destination URL already opens the right app through Universal Links and App Links. Replacing that with an intent URL or an interstitial would be slower and would break the platforms' own attribution. The web view is the only context where the platform links do not work, because the operating system never gets to route the URL. **Tradeoff:** platforms without universal or app link support stay in the browser outside a web view, and the iOS experience still depends on the user accepting the system prompt. **Verification evidence:** `tests/test_deeplink_redirect.py` covers the Android intent, the iOS interstitial, the ordinary mobile browser and the desktop browser. **Review trigger:** a platform that blocks universal links, or creator feedback that the interstitial appears too often. **References:** DEEP_LINKING_ENGINE.md §2, PRODUCT_VISION.md.
+
+### D-20 — Funnel events are excluded from the click count
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** The interstitial sends a beacon reporting `interstitial_tap` or `web_fallback`. Those events are stored so the deep link funnel can be measured, but they never increase the click count a creator sees. A click is an event whose action is `none`, `android_intent` or `ios_interstitial`.
+
+**Options considered:** count every event; keep funnel events in a separate table; exclude them from the headline metric. **Reasoning:** the interstitial tap is the second half of one visit, so counting both halves would inflate every iOS tap. **Tradeoff:** a creator who opens the interstitial and leaves counts as one click, which is the intended meaning. **Verification evidence:** `tests/test_deeplink_redirect.py::test_beacon_does_not_increase_the_click_count`. **References:** ANALYTICS_SPEC.md §2.1.
+
+### D-21 — Platform rules are data and can be withdrawn without a release
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** The platform adapters live in `app/deeplink/adapters.json` and are validated on load. An adapter only participates while `enabled` is true, so a scheme that a third party app changes can be withdrawn by editing data. Facebook ships disabled because `fb://` needs a numeric page id that a vanity URL does not provide.
+
+**Options considered:** hard coded adapters; a database table with an admin UI; a checked-in registry. **Reasoning:** third party apps change schemes without notice, so the rules must ship faster than a release cycle, and the registry is small enough to review in a pull request. **Tradeoff:** rules still travel with a deployment; a database table with an admin UI remains the right answer if the rules start changing faster than releases. **Verification evidence:** `tests/test_deeplink_classify.py` loads and validates the registry, checks for duplicate platforms, and proves a disabled adapter never matches. **Review trigger:** more frequent scheme changes than the release cycle, or a need for a support tool to disable a rule. **References:** DEEP_LINKING_ENGINE.md §3.
 
 ## 4. Next decisions in order
 

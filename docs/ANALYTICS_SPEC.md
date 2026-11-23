@@ -30,8 +30,9 @@ Related: [Deep linking engine](DEEP_LINKING_ENGINE.md), [Bio pages](BIO_PAGES.md
 | `deep_link_action` | redirect pipeline | `none / android_intent / ios_interstitial / interstitial_tap / web_fallback` |
 | `campaign_id` (denormalized) | link at click time | enables campaign reports without joins; NULL ok |
 
-### 2.2 `bio_page_events` (bio pages)
+**Funnel actions are not clicks.** `interstitial_tap` and `web_fallback` describe what happened *after* the interstitial was shown. They are stored as events so the deep link funnel can be measured, but they are excluded from the click count a creator sees, otherwise every iOS tap would be counted twice. A click is an event whose action is `none`, `android_intent` or `ios_interstitial`.
 
+### 2.2 `bio_page_events` (bio pages)
 `id, bio_profile_id, occurred_at (UTC), event_type (page_view | block_click), block_id (nullable), referrer_host, device_type, os, source_app, country, is_bot`
 
 ### 2.3 Beacon events

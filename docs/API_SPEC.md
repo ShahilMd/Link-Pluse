@@ -37,7 +37,6 @@ Base: `https://api.linkpulse.example/api/v1` (placeholder until domain decision)
 | DELETE | `/links/{id}` | → 204 | Soft delete + tombstone; confirm in UI |
 
 `LinkOut`: `{id, short_code, short_url, original_url, title, campaign_id, status, deep_link_enabled, og_title, og_description, og_image, created_at, updated_at, total_clicks_30d}`
-
 ## 4. Campaigns (`/campaigns`)
 
 Standard owner CRUD: `POST /campaigns`, `GET /campaigns`, `PATCH /campaigns/{id}` (rename), `DELETE /campaigns/{id}` (links become ungrouped, FR-07). Body `{name}` ≤80 chars, unique per owner.

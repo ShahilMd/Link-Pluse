@@ -31,6 +31,29 @@ class ShortLink(Base):
         nullable= False,
     )
     
+    # Whether this link may be opened in the destination app.
+    deep_link_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default="true",
+    )
+
+    # Link preview metadata used when a chat app unfurls the link.
+    og_title: Mapped[str | None] = mapped_column(
+        String(200),
+        nullable=True,
+    )
+
+    og_description: Mapped[str | None] = mapped_column(
+        String(300),
+        nullable=True,
+    )
+
+    og_image: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+    
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable= False,
