@@ -43,6 +43,10 @@ Collision retry, trusted origin, URL validation policy, migration checks, CI. **
 
 **Gate P2 = ROADMAP G2.** Adds the v2 columns on `short_links` (title, status, deep_link_enabled, og_* — DATABASE_SCHEMA.md §3 rev 03) so P3 does not need a schema change on the hot path.
 
+> **Status: implemented November 23, 2026.**
+> Better Auth in the web application is the identity provider; the API verifies its JWTs against the JWKS endpoint and owns the resources (D-22). Delivered: `app/auth` with a caching key set, a strict token verifier and a fail-closed dependency; the `users` table and the owner reference on links (migration `20261123_04`); owner scoped creation, listing, reading and analytics with a non-disclosing 404; a verified address is required before a link can be created; the web application with sign up, email verification, sign in, password recovery, a dashboard and a bearer token bridge. Evidence: 191 passing tests including the two creator isolation checks, and an end to end run against the real services.
+> Still open: the owner policy for the links that existed before accounts did (they stay ownerless and are not listed for anyone), and the real email provider.
+
 ## 6. Phase P3 — Deep-Link Engine v1 ★
 
 **Goal:** every smart-link tap on mobile attempts to open the native destination app; bots get OG HTML; desktops get a plain 302; all honestly measured.

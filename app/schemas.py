@@ -79,3 +79,36 @@ class DeepLinkBeacon(BaseModel):
 
     code: str = Field(max_length=12)
     action: str = Field(max_length=32)
+
+
+class LinkOut(BaseModel):
+    """A link as the dashboard sees it."""
+
+    id: int
+    short_code: str
+    short_url: str
+    original_url: str
+    deep_link_enabled: bool = True
+    og_title: str | None = None
+    og_description: str | None = None
+    og_image: str | None = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LinkPage(BaseModel):
+    """A page of links."""
+
+    items: list[LinkOut]
+    next_cursor: str | None = None
+
+
+class MeResponse(BaseModel):
+    """The signed in creator."""
+
+    id: str
+    email: str
+    display_name: str | None = None
+    plan: str = "free"
+    email_verified: bool = False

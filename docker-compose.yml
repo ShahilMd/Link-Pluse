@@ -32,6 +32,8 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - postgres_test_data:/var/lib/postgresql/data
+      # Creates the auth role and database on a fresh volume.
+      - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
 
 volumes:
   postgres_data:

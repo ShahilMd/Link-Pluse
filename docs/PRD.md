@@ -69,16 +69,16 @@ Interview before dashboard investment. Record consented, anonymized notes and ev
 
 | Capability | Present in inspected source | Limits / missing evidence |
 | --- | --- | --- |
-| Link creation | `POST /api/v1/links`; Pydantic `HttpUrl` plus destination and alias policies; generated seven-character code; optional custom alias; bounded collision retry; 201 response | No authentication, ownership, quota, or per-link listing/editing |
+| Link creation | `POST /api/v1/links`; Pydantic `HttpUrl` plus destination and alias policies; generated seven-character code; optional custom alias; bounded collision retry; verified bearer token required; owner recorded; 201 response | No quota, campaign grouping, or link editing yet |
 | Redirect | `GET`/`HEAD /{short_code}`; lookup; 302; HEAD not counted; missing code returns 404; lookup failure returns 503 | No active/disabled state, no abuse controls, no deep-link routing (P3) |
-| Analytics | `GET /api/v1/links/{link_id}/analytics`; counts stored events; returns code, destination, total, creation timestamp | Public by numeric ID; no ownership, date filter, daily series, or source aggregation |
-| Data | `short_links` and `click_events`; timestamps; unique short-code index; sanitized `referrer_host` plus parsed client columns; cascading relation | No users, campaigns, sessions, or deletion policy; cascade is not an exposed delete feature |
-| Health | `/health` and `/health/db` | DB route uses the module engine directly; dependency override does not isolate it |
+| Analytics | `GET /api/v1/links/{link_id}/analytics`; owner scoped; counts stored events; returns code, destination, total, creation timestamp | No date filter, daily series, or source aggregation yet |
+| Data | `short_links`, `click_events`, `users`; owner reference on links; sanitized `referrer_host` plus parsed client columns; cascading relation | The auth server owns credentials and sessions in a separate database; no campaigns, deletion policy, or link status yet |
+| Health | `/health` and `/health/db` | The readiness check uses the injected session and returns a controlled 503 |
 | Database setup | SQLAlchemy sessions/pooling; Psycopg selection; TLS required for remote hosts only; two Alembic revisions | Applied migration state, recovery, deployment, and capacity not verified |
-| Tests | 90 passing tests over the guarded instance: link creation, alias, URL policy, redirect, event failure paths, HEAD, analytics, validation unit tests, transaction isolation | No migration failure-path tests, no concurrency tests, no CI run evidence yet |
-| Test configuration | Rejects DB targets outside `127.0.0.1:5433/linkpulse_test`; overrides `get_db`; rebuilds the schema from the migration chain each session | Direct-engine paths need separate isolation |
+| Tests | 191 passing tests over the guarded instance: link creation, alias, URL policy, redirect, event failure paths, HEAD, analytics, validation, deep link routing, and token plus ownership isolation | No browser test for the web application yet |
+| Test configuration | Rejects DB targets outside `127.0.0.1:5433/linkpulse_test`; overrides `get_db`; rebuilds the schema from the migration chain each session; serves a local key pair to the token verifier | The auth server itself is not covered by the Python suite |
 
-The baseline was re-inspected on November 23, 2026 after phase P1, and the full suite was executed against the guarded test database: **90 tests passed**. Source presence is not runtime verification for capabilities outside that run. The link engine now builds short URLs from a configured trusted origin (D-14), stores only a sanitized referrer hostname, and serves a resolved redirect even when the analytics write fails (D-17).
+The baseline was re-inspected on November 23, 2026 after phases P1, P3 and P2, and the full suite was executed against the guarded test database: **191 tests passed**. Accounts are owned by the auth server and the API verifies its tokens (D-22). Source presence is not runtime verification for capabilities outside that run. The link engine now builds short URLs from a configured trusted origin (D-14), stores only a sanitized referrer hostname, and serves a resolved redirect even when the analytics write fails (D-17).
 
 ## 6. MVP scope and priorities
 

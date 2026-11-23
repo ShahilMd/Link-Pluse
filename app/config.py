@@ -15,6 +15,13 @@ class EnvLoader(BaseSettings):
     # Maximum accepted length of a submitted destination URL.
     MAX_URL_LENGTH: int = 2048
 
+    # Authentication settings. Identity is owned by the auth server, which
+    # publishes its signing keys on a JWKS endpoint. When these are not set,
+    # protected endpoints fail closed instead of allowing anonymous access.
+    AUTH_JWKS_URL: str | None = None
+    AUTH_ISSUER: str | None = None
+    AUTH_AUDIENCE: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

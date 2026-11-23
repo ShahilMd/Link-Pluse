@@ -84,7 +84,9 @@ T-001 through T-009 are **complete** as part of phase P0 and P1. Evidence:
 - **T-005 – T-008** — Create, invalid input, redirect, click recording, unknown code and analytics behavior are covered by API tests.
 - **T-009** — Collisions, commit failure and reserved routes are resolved as D-15, D-17 and `app/validation.py`.
 
-The suite stands at **90 passing tests** against the guarded database. Phase P1 additionally delivered the trusted origin (D-14), the destination and alias policies, the privacy-safe event schema (migration `20261123_02`), the redirect failure contract (D-17), and a CI workflow that runs the suite plus a migration rehearsal.
+The suite stands at **191 passing tests** against the guarded database. Phase P1 additionally delivered the trusted origin (D-14), the destination and alias policies, the privacy-safe event schema (migration `20261123_02`), the redirect failure contract (D-17), and a CI workflow that runs the suite plus a migration rehearsal. Phase P3 delivered the deep link engine, and phase P2 delivered accounts and ownership through Better Auth (D-22), the `users` table and the owner reference on links (migration `20261123_04`).
+
+Two ownership gaps remain open and belong to the M2 gate: the policy for the links that existed before accounts did (they keep a null owner and are listed for nobody), and suspension handling, which needs a shared store so it is consistent across replicas.
 
 Before each implementation slice, agree the expected behavior and the files likely to change. Avoid combining auth, campaigns, and dashboard work in one pull request.
 

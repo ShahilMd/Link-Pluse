@@ -54,3 +54,12 @@ Thumbs.db
 
 # docs/ is intentionally tracked: PRD, architecture, and the agent task plan
 # are the product's source of truth and must be versioned with the code.
+
+# Web application
+web/node_modules/
+web/.next/
+web/out/
+web/.auth-outbox/
+web/next-env.d.ts
+web/.env.local
+web/tsconfig.tsbuildinfo
