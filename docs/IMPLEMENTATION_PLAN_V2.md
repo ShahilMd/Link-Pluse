@@ -37,6 +37,8 @@ Execute T-001…T-009 in ROADMAP §6 exactly as written. **Gate P0 = ROADMAP G0.
 
 Collision retry, trusted origin, URL validation policy, migration checks, CI. **Gate P1 = ROADMAP G1.** No v2 additions.
 
+> **Status: implemented November 23, 2026.** Delivered: bounded collision retry with a savepoint-protected insert; trusted origin via `PUBLIC_BASE_URL` (D-14); destination and alias policies in `app/validation.py` (D-15); redirect failure contract with a controlled 503 and non-counted HEAD requests (D-17); privacy-safe event schema in migration `20261123_02` (D-16); migration-chain test schema (D-18); CI workflow with a migration rehearsal. Evidence: 90 passing tests, upgrade/downgrade/upgrade rehearsal on the guarded database. Remaining P1 items for the G1 gate: a concurrency test for simultaneous alias claims, and review of the `/health/db` direct-engine path.
+
 ## 5. Phase P2 — Auth & ownership (from ROADMAP M2 + schema revs 02–03)
 
 **Gate P2 = ROADMAP G2.** Adds the v2 columns on `short_links` (title, status, deep_link_enabled, og_* — DATABASE_SCHEMA.md §3 rev 03) so P3 does not need a schema change on the hot path.

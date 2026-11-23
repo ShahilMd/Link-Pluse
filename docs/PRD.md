@@ -69,16 +69,16 @@ Interview before dashboard investment. Record consented, anonymized notes and ev
 
 | Capability | Present in inspected source | Limits / missing evidence |
 | --- | --- | --- |
-| Link creation | `POST /api/v1/links`; Pydantic `HttpUrl`; generated seven-character code; 201 response | No authentication, ownership, aliases, quota, collision retry, or handled commit failure |
-| Redirect | `GET /{short_code}`; lookup; event insert and commit; 302; missing code returns 404 | Redirect depends on successful analytics commit; no active state or abuse controls |
+| Link creation | `POST /api/v1/links`; Pydantic `HttpUrl` plus destination and alias policies; generated seven-character code; optional custom alias; bounded collision retry; 201 response | No authentication, ownership, quota, or per-link listing/editing |
+| Redirect | `GET`/`HEAD /{short_code}`; lookup; 302; HEAD not counted; missing code returns 404; lookup failure returns 503 | No active/disabled state, no abuse controls, no deep-link routing (P3) |
 | Analytics | `GET /api/v1/links/{link_id}/analytics`; counts stored events; returns code, destination, total, creation timestamp | Public by numeric ID; no ownership, date filter, daily series, or source aggregation |
-| Data | `short_links` and `click_events`; timestamps; unique short-code index; nullable referrer and user-agent; cascading relation | No users, campaigns, sessions, or deletion policy; cascade is not an exposed delete feature |
+| Data | `short_links` and `click_events`; timestamps; unique short-code index; sanitized `referrer_host` plus parsed client columns; cascading relation | No users, campaigns, sessions, or deletion policy; cascade is not an exposed delete feature |
 | Health | `/health` and `/health/db` | DB route uses the module engine directly; dependency override does not isolate it |
-| Database setup | SQLAlchemy sessions/pooling; Psycopg selection; encrypted DB connection settings; initial Alembic migration exists | Applied migration state, recovery, deployment, and capacity not verified |
-| Tests | Generator length/type/character checks and mocked randomness; health response/content type; `SELECT 1` test | No supplied create/redirect/analytics API tests, table fixture, rollback isolation, migration tests, or CI evidence |
-| Test configuration | Rejects DB targets outside `127.0.0.1:5433/linkpulse_test`; overrides `get_db` | App import still constructs the configured application engine; direct-engine paths need separate isolation |
+| Database setup | SQLAlchemy sessions/pooling; Psycopg selection; TLS required for remote hosts only; two Alembic revisions | Applied migration state, recovery, deployment, and capacity not verified |
+| Tests | 90 passing tests over the guarded instance: link creation, alias, URL policy, redirect, event failure paths, HEAD, analytics, validation unit tests, transaction isolation | No migration failure-path tests, no concurrency tests, no CI run evidence yet |
+| Test configuration | Rejects DB targets outside `127.0.0.1:5433/linkpulse_test`; overrides `get_db`; rebuilds the schema from the migration chain each session | Direct-engine paths need separate isolation |
 
-No application or database tests were run for this documentation review. Source presence is not runtime verification. Existing generator tests include lengths greater than the database column's 12-character limit; they test the helper, not successful persistence at those lengths. The current route uses seven characters.
+The baseline was re-inspected on November 23, 2026 after phase P1, and the full suite was executed against the guarded test database: **90 tests passed**. Source presence is not runtime verification for capabilities outside that run. The link engine now builds short URLs from a configured trusted origin (D-14), stores only a sanitized referrer hostname, and serves a resolved redirect even when the analytics write fails (D-17).
 
 ## 6. MVP scope and priorities
 

@@ -33,6 +33,11 @@ A decision is ready to accept when its options, consequence, affected requiremen
 | D-11 | Proposed | Measured launch envelope and scaling triggers | Shahil; before deployment/load gates |
 | D-12 | Proposed | Free bounded public offer; billing deferred | Shahil; before public pricing/limits publication |
 | D-13 | Proposed | Feedback-led release cycle and KPI hypotheses | Shahil; before public launch, then weekly |
+| D-14 | Accepted target | Trusted public origin for building short URLs | Shahil; before public sharing of links |
+| D-15 | Accepted target | Custom alias policy and shared short-code namespace | Shahil; before alias rollout |
+| D-16 | Accepted target | Privacy-safe click event storage (raw user agent removed) | Shahil; before any new analytics collection |
+| D-17 | Accepted target | Redirect failure contract (a resolved redirect is always served) | Shahil; before P1 release |
+| D-18 | Accepted target | Test schema is built by the migration chain, not create_all | Shahil; before P1 release |
 
 Dates are planning gates from the PRD, not claims that work has been completed.
 
@@ -149,6 +154,46 @@ Dates are planning gates from the PRD, not claims that work has been completed.
 **Hypotheses:** 100 verified creators in 30 days; 40% seven-day activation; 25% second-campaign and week-4 retention; 20% report export among activated creators. These are not readiness gates or validated forecasts. Use eligible denominators and observation windows.
 
 **Tradeoff:** disciplined learning and fewer speculative features; support/triage time competes with implementation. **Evidence needed:** measurable funnel events with privacy minimization; feedback dispositions and post-release metric review. **Review cadence:** daily operations for first 14 days; product reviews at days 7, 30, 60 and 90. **References:** FR-15–16; PRD §11.
+
+### D-14 — Trusted public origin for short URLs
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** Short URLs are built from a configured `PUBLIC_BASE_URL`. The request host is used only as a development fallback when the setting is absent. A forged `Host` header can therefore never make the API hand out links that point at another domain.
+
+**Options considered:** keep deriving the URL from the request (baseline); always require configuration; derive from `X-Forwarded-Host`. **Reasoning:** request-derived origins are attacker-controllable and become a link-poisoning vector once links are shared publicly. **Tradeoff:** production must set one environment variable, and tests must pin it. **Verification evidence:** `tests/test_create_link.py::test_short_url_uses_trusted_origin_not_request_host` sends `Host: attacker.example` and asserts the short URL still uses the configured origin. **Review trigger:** multi-host deployment or a dedicated link domain. **References:** FR-03, NFR-02.
+
+### D-15 — Custom alias policy and shared short-code namespace
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** Aliases are optional on creation, 3–12 characters, lowercase letters, digits and hyphens, normalized to lowercase, rejected when they collide with a reserved route name, and stored in the same namespace as generated codes. Duplicate aliases return 409. Generated codes keep case-sensitive lookup.
+
+**Options considered:** a separate alias table; a separate namespace; no aliases. **Reasoning:** one namespace keeps the unique constraint and the lookup path simple, and the reserved list prevents a link from shadowing a system route. **Tradeoff:** a lowercase alias cannot be reached by an uppercase code lookup. **Verification evidence:** alias creation, normalization, reserved-word rejection, conflict and invalid-input tests in `tests/test_create_link.py`. **Review trigger:** a custom domain scheme that needs a second namespace. **References:** FR-04, FR-12.
+
+### D-16 — Privacy-safe click event storage
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** The raw `referrer` and `user_agent` columns are replaced by a sanitized `referrer_host` plus the parsed client facts the v2 analytics model needs. The raw user agent is dropped entirely and never stored again. Parsed fields are populated by the deep-link engine work.
+
+**Options considered:** keep raw strings and parse on read; hash the user agent; store parsed fields only. **Reasoning:** the PRD requires that the baseline's raw storage change, and parsed fields are needed for source-app and device reporting. **Tradeoff:** historic rows keep a best-effort referrer hostname only; richer historic analysis is not possible. **Verification evidence:** migration `20261123_02` upgrades and downgrades cleanly; `tests/test_redirect.py::test_referrer_is_stored_as_hostname_only` proves only the hostname is persisted. **Review trigger:** a documented purpose that would require raw client strings. **References:** NFR-01, DATABASE_SCHEMA.md.
+
+### D-17 — Redirect failure contract
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** A resolved redirect is always served. If the click event cannot be written, the event is lost, the loss is logged, and the redirect still returns 302. If the lookup itself fails, no destination is known, so the response is a controlled 503. HEAD is supported and never counted.
+
+**Options considered:** block on analytics; queue events; fail the redirect. **Reasoning:** a creator's link must keep working when reporting has a problem; the lookup failure is different because no destination was resolved. **Tradeoff:** analytics can lose events, so counts are recorded requests, not guaranteed delivery. **Verification evidence:** `tests/test_redirect.py::test_redirect_still_works_when_analytics_write_fails` and `::test_redirect_returns_503_when_lookup_fails`. **References:** FR-06, FR-08; resolves D-07.
+
+### D-18 — Test schema is built by the migration chain
+
+**Status:** Accepted target · **Date:** November 23, 2026
+
+**Decision:** The test database is rebuilt from the Alembic chain on every session instead of `create_all`. The version stamp is cleared first, because it is not part of the model metadata.
+
+**Options considered:** keep `create_all`; run migrations once manually; rebuild from migrations per session. **Reasoning:** testing against the migrated schema proves the migrations apply on a fresh database and keeps the models honest. **Tradeoff:** a session start is slightly slower. **Verification evidence:** the suite passes after a full rebuild, and CI rehearses upgrade, downgrade and upgrade. **Review trigger:** a migration that cannot run on a fresh database. **References:** ROADMAP G1, DATABASE_SCHEMA.md §3.
 
 ## 4. Next decisions in order
 

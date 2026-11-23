@@ -1,16 +1,38 @@
 services:
+  # Local development database.
+  # NOTE: app/config.py loads DATABASE_URL from .env, which currently points
+  # at the remote Supabase instance. This service is the local fallback and
+  # is intentionally NOT used by the test suite.
   db:
     image: postgres:15
-    container_name: my-postgres
-    restart: always
+    container_name: linkpulse-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: secretpassword
-      POSTGRES_DB: mydatabase
+      POSTGRES_DB: linkpulse_dev
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  # Guarded test database for tests/conftest.py.
+  # The port, database and role MUST match .env.test, and conftest.py
+  # refuses to run against anything other than 127.0.0.1:5433/linkpulse_test.
+  # Bound to loopback so the instance is never reachable off-host.
+  db-test:
+    image: postgres:15
+    container_name: linkpulse-test-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: linkpulse_test
+      POSTGRES_PASSWORD: linkpulse_test_pass
+      POSTGRES_DB: linkpulse_test
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+
 volumes:
   postgres_data:
+  postgres_test_data:

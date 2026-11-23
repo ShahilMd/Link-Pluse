@@ -6,10 +6,28 @@ from app.config import get_env
 
 
 database_url = make_url(get_env.DATABASE_URL)
-DATABASE_CONNECT_ARGS = {
-    "connect_timeout": 10,
-    "sslmode": "require",
-}
+
+#: Hosts that serve the database locally. A local instance does not offer
+#: TLS, so the encrypted-connection requirement only applies to remote hosts.
+LOCAL_DATABASE_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def connect_args_for(url) -> dict[str, object]:
+    """Return the psycopg connect arguments appropriate for a database URL.
+
+    Remote databases (Supabase) require an encrypted connection. Local
+    development and test instances do not offer TLS, so requiring it would
+    make every local connection fail.
+    """
+    args: dict[str, object] = {"connect_timeout": 10}
+
+    if url.host not in LOCAL_DATABASE_HOSTS:
+        args["sslmode"] = "require"
+
+    return args
+
+
+DATABASE_CONNECT_ARGS = connect_args_for(database_url)
 
 # Use Psycopg 3 explicitly and require an encrypted connection to Supabase.
 if database_url.drivername == "postgresql":
@@ -30,7 +48,7 @@ engine = create_engine(
 SessionLocal = sessionmaker(
     bind= engine,
     autoflush= False,
-    autocommit = False
+    autocommit= False
 )
 
 class Base(DeclarativeBase):
@@ -40,7 +58,7 @@ class Base(DeclarativeBase):
 
 def get_db():
     db = SessionLocal()
-    
+
     try:
         yield db
     finally:
