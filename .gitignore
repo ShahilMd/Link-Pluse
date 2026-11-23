@@ -51,4 +51,6 @@ Thumbs.db
 
 
 .vscode
-docs
+
+# docs/ is intentionally tracked: PRD, architecture, and the agent task plan
+# are the product's source of truth and must be versioned with the code.

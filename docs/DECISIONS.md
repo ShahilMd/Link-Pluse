@@ -1,0 +1,182 @@
+# LinkPulse — Product and Architecture Decision Log
+
+**Version:** 1.0 · **Updated:** November 1, 2026 · **Owner:** Shahil
+
+This log separates explicit product choices from proposed engineering details and unresolved questions. It records reasoning, not evidence that a feature exists. The [PRD](PRD.md) defines requirements; [ROADMAP.md](ROADMAP.md) sequences work; [ARCHITECTURE.md](ARCHITECTURE.md), [TESTING.md](TESTING.md), and [SECURITY.md](SECURITY.md) define technical and verification expectations.
+
+## 1. How decisions are managed
+
+| Status | Meaning |
+| --- | --- |
+| Accepted direction | Explicit user product/stack/budget choice; implementation may still be absent |
+| Accepted target | Planning intention; requires verification and may change with capacity or scope |
+| Proposed | Recommendation in the PRD; not yet an accepted commitment or measured fact |
+| Open | Decision needed before a named dependent task or release gate |
+| Superseded | Historical choice replaced by a later decision; retain reason and replacement link |
+
+A decision is ready to accept when its options, consequence, affected requirements and verification method are understandable. Shahil owns acceptance. Update the PRD before implementing a change in product scope. Preserve an accepted decision's history; add a revision or replacement instead of silently rewriting its rationale.
+
+## 2. Decision register
+
+| ID | Status | Topic | Owner / decision gate |
+| --- | --- | --- | --- |
+| D-01 | Accepted direction | India-first creator audience and initial micro-creator focus | Shahil; revisit after creator evidence |
+| D-02 | Accepted direction | Backend-first stack and modular growth path | Shahil; before major architecture change |
+| D-03 | Accepted constraint | Near-zero development budget; public operations budget separate | Shahil; before provider commitment |
+| D-04 | Accepted target | Public creator launch; January 1–February 1, 2027 provisional window | Shahil; weekly scope review and final go/no-go |
+| D-05 | Proposed | Focused individual-owner launch scope | Shahil; before account/campaign implementation |
+| D-06 | Proposed | Recorded-request analytics and reporting semantics | Shahil; before analytics API changes |
+| D-07 | Proposed | Redirect availability when event persistence fails | Shahil; before redirect failure-path changes |
+| D-08 | Open | Auth/session/recovery and anonymous-link ownership | Shahil; before Nov 22 account milestone |
+| D-09 | Open | Host, email, domain, cost ceiling and recovery method | Shahil; before deployment/public sharing |
+| D-10 | Proposed | Privacy retention and deletion targets | Shahil; before schema/notice and public launch |
+| D-11 | Proposed | Measured launch envelope and scaling triggers | Shahil; before deployment/load gates |
+| D-12 | Proposed | Free bounded public offer; billing deferred | Shahil; before public pricing/limits publication |
+| D-13 | Proposed | Feedback-led release cycle and KPI hypotheses | Shahil; before public launch, then weekly |
+
+Dates are planning gates from the PRD, not claims that work has been completed.
+
+## 3. Decision records
+
+### D-01 — Audience and market
+
+**Status:** Accepted direction · **Date:** November 1, 2026
+
+**Decision:** Start in India with creators/influencers, concentrating initial acquisition and research on affiliate and sponsored-campaign micro-creators. This is a positioning focus, not a 5–10-user access ceiling or an established demand finding.
+
+**Options considered:** generic shortener; agency/enterprise product; creator-focused campaign workflow. **Reasoning:** creator campaign organization and reporting provide a focused workflow to investigate. **Tradeoff:** narrower initial messaging and deferred agency/team features. **Evidence gap:** pains, willingness to switch and willingness to pay remain unvalidated. **Review trigger:** discovery or retention shows weak recurring value. **References:** PRD §§2–4, FR-07–10.
+
+### D-02 — Backend-first stack and architecture
+
+**Status:** Accepted direction · **Date:** November 1, 2026
+
+**Decision:** FastAPI, PostgreSQL, SQLAlchemy and Alembic first; Next.js/TypeScript dashboard after tested API contracts. Use a modular monolith that can run stateless replicas; scale readiness begins with boundaries, limits and measurements.
+
+**Options considered:** frontend-first build; modular monolith; early microservices/cache/queue. **Reasoning:** extend the existing learning/code foundation and keep operations understandable. **Tradeoff:** separate services are deferred; the monolith still needs disciplined query, connection and transaction design. **Current evidence:** backend and initial migration exist; accounts, campaigns and dashboard do not exist in reviewed source. **Review trigger:** measured workload or deployment requirements justify another component. **References:** NFR-08; ARCHITECTURE.md.
+
+### D-03 — Development cost constraint
+
+**Status:** Accepted constraint · **Date:** November 1, 2026
+
+**Decision:** Keep development spend near zero. Do not equate that constraint with proven free, reliable public hosting or permission to spend.
+
+**Options considered:** local/free development; paid production services; entirely free public hosting. **Tradeoff:** free quotas, sleep/pausing, backup gaps and email limits may conflict with public-launch gates. **Open consequence:** choose an explicit public operating budget and tested provider plan under D-09. **Review trigger:** measured cost/availability or expected traffic exceeds plan. **References:** NFR-03, NFR-07.
+
+### D-04 — Public launch replaces invite-only beta
+
+**Status:** Accepted target · **Date:** November 1, 2026
+
+**Decision:** Launch publicly for creators with self-service signup, improve through feedback, and design for audience growth from day one. The original invite-only beta objective is superseded. Retain January 1–February 1, 2027 as a provisional planning window, with a January 24 readiness review.
+
+**Options considered:** invite-only beta; public v1; public release after a broader feature set. **Tradeoff:** public signup adds email delivery, abuse controls, self-service help and greater operational exposure. Gates can move the date; the date cannot waive security or correctness. Research with 5–10 creators remains useful preparation, not the released product's access model. **Review trigger:** weekly scope/capacity evidence; release readiness. **References:** FR-01, FR-15–17; PRD §§13–14.
+
+### D-05 — Focused public-launch scope
+
+**Status:** Proposed
+
+**Proposal:** One individual owner per account; flat campaigns; one optional campaign per link; link management, reliable redirects, honest click analytics and CSV reporting. Defer teams, custom domains, billing, advanced attribution, AI and broad integrations.
+
+**Alternatives:** launch a bare shortener; add creator-suite features; introduce workspaces early. **Reasoning:** preserve a complete campaign/report journey in a solo learning-first schedule. **Tradeoff:** narrower capabilities and manual support/abuse triage. **Evidence needed:** creator workflow interviews and complete end-to-end demonstration. **Decision gate:** before implementing account/campaign relationships. **References:** FR-02–11; PRD §6.
+
+### D-06 — Analytics meaning and attribution
+
+**Status:** Proposed
+
+**Proposal:** Report retained recorded redirect requests, not unique people, sales or commissions. Store UTC timestamps; display/filter Asia/Kolkata calendar dates using half-open UTC boundaries. Use sanitized referrer hostname or unknown. Report campaigns by current link membership; preserve history when a destination changes and label the limitation.
+
+**Alternatives:** unique-person estimation; conversion integration; historical campaign membership; real-time stream. **Reasoning:** existing data can support simple request counts without visitor fingerprinting or conversion integrations. **Tradeoff:** bots/prefetch/repeats can count, missing referrers remain unknown, and campaign moves change the grouping of retained history. **Evidence needed:** exact fixture totals, date edges, source totals and export agreement. **Review trigger:** demonstrated creator need for historical attribution or additional metrics. **References:** FR-08–10; NFR-01, NFR-04.
+
+### D-07 — Analytics failure must not block a resolved redirect
+
+**Status:** Proposed
+
+**Proposal:** Once an active destination has been resolved, an event-write failure should roll back cleanly, emit a loss signal, and still return the redirect. A link-lookup failure returns controlled temporary unavailability. No durable queue is required initially.
+
+**Alternatives:** current synchronous commit must succeed; fail-open analytics with observed loss; durable asynchronous ingestion. **Tradeoff:** availability wins over complete click delivery in this failure case; known loss must be disclosed. **Evidence needed:** transaction-state/fault-injection tests and operational alert verification. **Review trigger:** event losses or latency justify durable ingestion; document delivery, duplication, retention and recovery semantics before adding it. **References:** FR-06, FR-08, FR-14; NFR-03–04.
+
+### D-08 — Auth/session/recovery and anonymous ownership
+
+**Status:** Open · **Decision gate:** before account implementation, targeted Nov 22, 2026
+
+**Questions:** application-managed versus established external auth; cookie/session/token design; verification/recovery ownership; expiry/revocation; shared session checks; operator recovery procedure; treatment of existing anonymous links.
+
+**Options to compare:** established auth service versus established application libraries; reviewed session approaches suited to dashboard/API origins. Do not design cryptography. For anonymous data compare explicit verified ownership transfer, archive, or removal after understanding actual data; do not assign it to an arbitrary user.
+
+**Acceptance evidence:** cost/quota/outage assessment, security design review, two-account authorization tests, verification/recovery replay/expiry tests, migration plan and rollback/recovery procedure. **Tradeoffs to record:** operational effort, provider lock-in, email reliability, privacy and recurring costs. **References:** FR-01–02; NFR-02; SECURITY.md.
+
+### D-09 — Deployment, email, domain and recovery
+
+**Status:** Open · **Decision gate:** before deployment rehearsal and real public link sharing
+
+**Questions:** API/dashboard/database host; region; trusted domain/origin; email provider; quota enforcement; backup/export/restore mechanism; total connection budget; monthly cost ceiling; support/abuse contact and alert delivery.
+
+**Options to compare:** local development plus free staging; measured always-on paid/free public configurations; domain/provider arrangements that meet recovery and availability gates. Do not choose based only on advertised free limits.
+
+**Acceptance evidence:** current provider terms verified when choosing; cost/volume worksheet; cold-start and quota tests; launch-envelope load tests; seven-day staging observation; isolated restore drill; working alert/contact channels. **Tradeoff:** reliability/headroom versus near-zero spend. If no affordable plan meets gates, record a budget/date/capacity decision rather than claim unlimited free operation. **References:** NFR-03, NFR-06–07; FR-14, FR-17.
+
+### D-10 — Privacy lifecycle
+
+**Status:** Proposed · **Decision gate:** before final event schema, notices and public launch
+
+**Proposal:** Minimize analytics to timestamp/link and sanitized referrer hostname; no raw IP/user-agent, visitor cookies or fingerprinting by default. Retain events 90 days, redacted logs 14 days, backups 30 days. Process verified live account deletion within 7 days; let backups expire within 30 days and replay deletion records after restore. Preserve only non-personal code tombstones to prevent reassignment.
+
+**Alternatives:** longer raw retention; shorter windows; separately reviewed persistent aggregates. **Tradeoff:** privacy and cost benefits versus limited historical reporting and deletion complexity. **Open details:** feedback/support retention, deletion-record minimization, backup capabilities and applicable privacy obligations. **Evidence needed:** sanitization, expiry, deletion and restore tests; plain notice and appropriate current privacy/legal review. **References:** FR-13; NFR-01; SECURITY.md.
+
+### D-11 — Scale envelope and upgrade triggers
+
+**Status:** Proposed engineering hypotheses, not measured capacity
+
+**Proposal:** Plan for 1,000 registered creators, 100,000 stored links and 1 million retained events; 20 sustained redirect requests/second; 100 requests/second for a 5-minute burst. Demonstrate 40 sustained requests/second for 30 minutes (2× headroom) with 20 dashboard sessions including 5 concurrent reports. PRD latency/error targets apply.
+
+**Reasoning:** express scale as a testable boundary and keep acquisition goals below tested capacity. **Tradeoff:** capacity proof and operational headroom cost time and potentially money; counts and traffic are separate dimensions. At 20 requests/second continuously, monthly event volume would be roughly 51.8 million, so a 1-million-row fixture is not a complete retention/cost model.
+
+**Alternatives:** smaller measured envelope; larger paid deployment; premature distributed components. **Evidence needed:** production-equivalent tests, query plans, connection limits, volume/cost projections, two-instance correctness and overload behavior. **Upgrade trigger:** sustained use above 70% of safe capacity; plan next increment before 90%; review weekly and before promotion. **References:** PRD §9.1; NFR-06–07; FR-17.
+
+### D-12 — Public offer and pricing experiments
+
+**Status:** Proposed
+
+**Proposal:** Free, bounded public launch offer; automated billing deferred. Publish enforced limits before signup. ₹199/month and ₹499/month remain pricing hypotheses, not accepted prices or promised bundles.
+
+**Options:** paid launch; free public offer; perpetual unlimited free use. **Tradeoff:** public feedback without billing complexity, but operating costs remain the owner's responsibility. **Evidence needed:** meaningful creator usage, willingness-to-pay conversations, usage cost and clear future transition communication. **Review trigger:** value and unit-cost evidence support a defined paid offer. **References:** PRD §12; NFR-07.
+
+### D-13 — Feedback and success measurement
+
+**Status:** Proposed
+
+**Proposal:** Public feedback/support entry, weekly triage and small reviewed releases. Prioritize security/correctness, onboarding failures and repeated creator value problems. Track verification/activation, second-campaign use, week-4 retention, report usage, support/abuse burden and cost.
+
+**Hypotheses:** 100 verified creators in 30 days; 40% seven-day activation; 25% second-campaign and week-4 retention; 20% report export among activated creators. These are not readiness gates or validated forecasts. Use eligible denominators and observation windows.
+
+**Tradeoff:** disciplined learning and fewer speculative features; support/triage time competes with implementation. **Evidence needed:** measurable funnel events with privacy minimization; feedback dispositions and post-release metric review. **Review cadence:** daily operations for first 14 days; product reviews at days 7, 30, 60 and 90. **References:** FR-15–16; PRD §11.
+
+## 4. Next decisions in order
+
+1. Confirm table setup and commit-safe rollback isolation before database API tests; this is the immediate learning step, not a production feature decision.
+2. Review core transaction/failure handling and analytics meaning before expanding link behavior.
+3. Resolve D-08 before accounts; finalize D-05 owner/campaign scope and anonymous-data migration.
+4. Resolve privacy schema/policy details under D-10 before collecting new data.
+5. Resolve D-09 and validate/revise D-11 before public launch. Publish actual limits under D-12.
+6. Activate D-13's feedback and metric review when the public journey is ready.
+
+## 5. Template for a new decision
+
+```markdown
+### D-XX — Short decision title
+
+Status: Proposed | Open | Accepted direction | Accepted target | Superseded
+Date:
+Owner:
+Decision gate / deadline:
+Problem and evidence:
+Options considered:
+Choice or proposal:
+Reasoning:
+Tradeoffs and consequences:
+Affected PRD requirement IDs / documents:
+Verification evidence:
+Review trigger:
+Supersedes / superseded by:
+```
+
+Record actual evidence links when work is reviewed. Do not mark a control, capacity figure, KPI or price accepted merely because a document contains it.
