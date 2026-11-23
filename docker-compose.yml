@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: secretpassword
+      POSTGRES_PASSWORD: 
       POSTGRES_DB: linkpulse_dev
     ports:
       - "127.0.0.1:5432:5432"
