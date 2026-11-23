@@ -1,8 +1,9 @@
 from datetime import datetime
 from sqlalchemy import (
-    DateTime, 
-    Text, 
-    String, 
+    Boolean,
+    DateTime,
+    Text,
+    String,
     func,
     ForeignKey
 )
@@ -61,14 +62,52 @@ class ClickEvents(Base):
             nullable=False,
         )
 
-        referrer: Mapped[str | None] = mapped_column(
-            Text,
+        # Only the referrer hostname is stored. Paths, query strings and
+        # credentials are dropped before persistence (PRD NFR-01).
+        referrer_host: Mapped[str | None] = mapped_column(
+            String(253),
             nullable=True,
         )
 
-        user_agent: Mapped[str | None] = mapped_column(
-            Text,
+        # Parsed client facts. The raw user agent is never stored.
+        device_type: Mapped[str | None] = mapped_column(
+            String(24),
             nullable=True,
+        )
+
+        os: Mapped[str | None] = mapped_column(
+            String(24),
+            nullable=True,
+        )
+
+        browser: Mapped[str | None] = mapped_column(
+            String(24),
+            nullable=True,
+        )
+
+        # The app the tap came from, for example "instagram".
+        source_app: Mapped[str | None] = mapped_column(
+            String(24),
+            nullable=True,
+        )
+
+        country: Mapped[str | None] = mapped_column(
+            String(2),
+            nullable=True,
+        )
+
+        is_bot: Mapped[bool] = mapped_column(
+            Boolean,
+            nullable=False,
+            server_default="false",
+        )
+
+        # none | android_intent | ios_interstitial | interstitial_tap |
+        # web_fallback
+        deep_link_action: Mapped[str] = mapped_column(
+            String(24),
+            nullable=False,
+            server_default="none",
         )
 
         short_link: Mapped["ShortLink"] = relationship(

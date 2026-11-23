@@ -75,6 +75,17 @@ Start with T-001; refine each subsequent task before implementing it. Time boxes
 | T-008 | Test existing analytics response against known rows | Correct total and missing-resource response; label baseline as unauthenticated until M2 | T-009 |
 | T-009 | Review collisions, commit failure, and reserved routes | Agree controlled failure semantics and separate implementation slices before changing routes | M1 feature slices |
 
+### 6.1 Backlog status (updated November 23, 2026)
+
+T-001 through T-009 are **complete** as part of phase P0 and P1. Evidence:
+
+- **T-001** — Compose reconciled: a `db-test` service now provides the guarded target (`127.0.0.1:5433`, database `linkpulse_test`, role `linkpulse_test`, loopback-bound). The stale `linkpulse-test-db` container had no published port and could never have served the tests; it was replaced by the Compose-managed service and its data volume was left untouched. Direct-engine path identified: `/health/db` in `app/main.py` uses the module engine and is not covered by the `get_db` override.
+- **T-002 / T-003 / T-004** — The test schema is now rebuilt from the migration chain on every session, including an explicit `alembic_version` reset (D-18). Commit-safe isolation is proven by `tests/test_transaction_isolation.py`.
+- **T-005 – T-008** — Create, invalid input, redirect, click recording, unknown code and analytics behavior are covered by API tests.
+- **T-009** — Collisions, commit failure and reserved routes are resolved as D-15, D-17 and `app/validation.py`.
+
+The suite stands at **90 passing tests** against the guarded database. Phase P1 additionally delivered the trusted origin (D-14), the destination and alias policies, the privacy-safe event schema (migration `20261123_02`), the redirect failure contract (D-17), and a CI workflow that runs the suite plus a migration rehearsal.
+
 Before each implementation slice, agree the expected behavior and the files likely to change. Avoid combining auth, campaigns, and dashboard work in one pull request.
 
 ## 7. Cross-cutting decision deadlines
