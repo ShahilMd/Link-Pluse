@@ -1,0 +1,47 @@
+erDiagram
+  USER ||--o{ SHORT_LINK : owns
+  USER ||--o{ CAMPAIGN : owns
+  USER ||--o{ AUTH_RECORD : authenticates
+  USER ||--o{ FEEDBACK : submits
+  CAMPAIGN o|--o{ SHORT_LINK : groups_currently
+  SHORT_LINK ||--o{ CLICK_EVENT : records
+  USER {
+    int id PK
+    string identity "planned"
+    string status "planned"
+  }
+  AUTH_RECORD {
+    int user_id FK
+    string purpose "session verification recovery - design open"
+    datetime expires_at
+  }
+  CAMPAIGN {
+    int id PK
+    int owner_id FK
+    string name
+  }
+  SHORT_LINK {
+    int id PK
+    string original_url "existing"
+    string short_code UK "existing case-sensitive namespace"
+    datetime created_at "existing UTC"
+    int owner_id FK "planned"
+    int campaign_id FK "planned optional"
+    string title "planned"
+    string status "planned"
+  }
+  CLICK_EVENT {
+    int id PK
+    int short_link_id FK
+    datetime clicked_at "existing UTC"
+    string referrer_hostname "planned replacement for raw fields"
+  }
+  CODE_TOMBSTONE {
+    string short_code PK
+    string purpose "planned no reassignment; no owner or destination"
+  }
+  FEEDBACK {
+    int owner_id FK
+    string category "planned implementation choice"
+    string message "planned sanitized creator context"
+  }
