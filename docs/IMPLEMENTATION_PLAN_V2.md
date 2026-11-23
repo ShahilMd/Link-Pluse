@@ -47,6 +47,10 @@ Collision retry, trusted origin, URL validation policy, migration checks, CI. **
 
 **Goal:** every smart-link tap on mobile attempts to open the native destination app; bots get OG HTML; desktops get a plain 302; all honestly measured.
 
+> **Status: implemented November 23, 2026, except the manual device matrix.**
+> Delivered: client classification with 40+ user agent fixtures (DL-01); a data driven adapter registry with per-target derivations and the Instagram shortcode conversion (DL-02); the Android intent redirect (DL-03); the iOS interstitial, verified under 50 KB with a restrictive content security policy (DL-04); crawler handling with Open Graph metadata (DL-05); the beacon endpoint, the funnel action model and the rate limiter (DL-06). Evidence: 176 passing tests, and an upgrade, downgrade and upgrade rehearsal of the three migration revisions.
+> Still open: **DL-07**, the device test matrix. It needs real devices and a human, so the adapters ship enabled for the long established schemes while Facebook stays disabled. The matrix must be run and recorded before public launch.
+
 ### TASK-DL-01 — Client classification module
 - **Depends-on:** P1. **Files:** `app/deeplink/__init__.py`, `app/deeplink/detect.py`, `tests/test_deeplink_detect.py`
 - Implement pure UA classification (`ClientContext` per DEEP_LINKING_ENGINE.md §6): os, is_mobile, is_in_app_webview, source_app, is_bot, device_type.

@@ -163,7 +163,15 @@ def test_referrer_is_stored_as_hostname_only(client, test_connection):
 
 def test_redirect_still_works_when_analytics_write_fails():
     """A failed analytics write must never block an already resolved redirect."""
-    link = SimpleNamespace(id=1, original_url="https://example.com/")
+    link = SimpleNamespace(
+        id=1,
+        short_code="somecode",
+        original_url="https://example.com/",
+        deep_link_enabled=True,
+        og_title=None,
+        og_description=None,
+        og_image=None,
+    )
 
     class FailingCommitSession:
         def __init__(self):

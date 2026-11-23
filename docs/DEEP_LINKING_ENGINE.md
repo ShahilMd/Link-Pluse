@@ -34,24 +34,31 @@ UA fingerprints of common in-app browsers (detection inputs, kept in a versioned
 A LinkPulse short link (`GET lnkpls.me/{code}`) does **not** blindly 302. It runs this bounded pipeline (target: p95 ≤ 300 ms total):
 
 ```
-Request ──► 1. Resolve code → link (active? else generic 404)
-        ──► 2. Classify client from UA:
-        │       • bot/crawler → serve OG preview HTML (§7)
-        │       • desktop browser → plain 302 (no deep linking needed)
-        │       • mobile browser → continue
-        │       • in-app WebView (source app known) → continue
-        ──► 3. Classify destination: match original_url against
-        │       platform adapter registry (§3) → platform, content type, IDs
-        ──► 4. If no adapter match OR deep_link_enabled = false
-        │       → plain 302 to destination (record event, done)
-        ──► 5. Record click event (source app, device, OS, action)
-        ──► 6. Respond:
-                • Android → 302 to intent:// URL (breaks out of WebView
-                  into the target app or Play Store / browser fallback)
-                • iOS → tiny interstitial HTML (<50 KB) that immediately
-                  attempts the app scheme, cancels the web fallback if the
-                  app opens, and shows an "Open in app" button
+Request ──► 1. Resolve code → link (missing → generic 404, lookup error → 503)
+        ──► 2. Classify the client from the UA (§6):
+        │       • bot/crawler → serve OG preview HTML (§7), record the
+        │         event with is_bot = true, stop
+        │       • in-app web view (source app detected, or Android "wv")
+        │       • ordinary browser
+        ──► 3. Classify the destination against the adapter registry (§3).
+        │       No match, or deep linking is off for this link → plain 302
+        ──► 4. Choose the response:
+        │       • Android + in-app web view → 302 to an intent:// URL that
+        │         escapes the web view into the target app
+        │       • iOS + in-app web view → 200 interstitial page that
+        │         attempts the app scheme and offers a manual button
+        │       • everything else → plain 302 to the destination
+        ──► 5. Record one click event with the parsed client facts and the
+                deep link action that was taken
 ```
+
+**Why only in-app web views are routed.** In an ordinary browser the
+destination URL already opens the right app: iOS uses Universal Links and
+Android uses App Links. Replacing that with an intent URL or an interstitial
+would be slower and would break the platforms' own attribution and
+analytics. The web view is the only context where the platform links do not
+work, because the OS never gets to route the URL. So LinkPulse only steps
+in where the plain redirect actually fails.
 
 **Key insight:** on Android, `intent://` URLs escape most WebViews natively. On iOS there is **no reliable silent escape** from arbitrary WebViews — we attempt the app scheme (iOS shows a system "Open in App?" prompt), and always render a manual fallback. This is an honest platform limitation and is documented to creators.
 
@@ -76,19 +83,26 @@ class PlatformAdapter(TypedDict):
 
 ### 3.1 v1 adapters (all "verify on real device before enabling")
 
-| Platform | Destination patterns | iOS scheme | Android package |
-| --- | --- | --- | --- |
-| YouTube | `youtube.com/watch?v={id}`, `youtu.be/{id}`, `/shorts/{id}`, `/channel/`, `/@handle` | `youtube://watch?v={id}` | `com.google.android.youtube` |
-| Instagram | `instagram.com/{user}`, `/p/{code}`, `/reel/{code}` | `instagram://user?username={u}`, `instagram://media?id={media_id}` | `com.instagram.android` |
-| TikTok | `tiktok.com/@{user}/video/{id}`, `/@{user}`, `vm.tiktok.com/{code}` | `snssdk1233://aweme/detail/{id}` | `com.zhiliaoapp.musically` |
-| Facebook | `facebook.com/{page}`, `/posts/`, `/watch/?v=` | `fb://profile/{id}` | `com.facebook.katana` |
-| X / Twitter | `x.com/{user}/status/{id}`, `twitter.com/...` | `twitter://status?id={id}` | `com.twitter.android` |
-| Spotify | `open.spotify.com/track/{id}` `/album/` `/playlist/` `/artist/` | `spotify://track/{id}` | `com.spotify.music` |
-| WhatsApp | `wa.me/{phone}` | `whatsapp://send?phone={phone}` | `com.whatsapp` |
-| Telegram | `t.me/{name}` | `tg://resolve?domain={name}` | `org.telegram.messenger` |
-| Amazon India | `amazon.in/dp/{asin}`, `/gp/product/{asin}` | — (web fallback; verify) | `in.amazon.mShop.android.shopping` |
-| Flipkart | `flipkart.com/.../p/{pid}` | — (web fallback; verify) | `com.flipkart.android` |
-| Generic | everything else | — (plain 302) | — (plain 302) |
+The registry is data, not code: `app/deeplink/adapters.json`, validated on
+load by `app/deeplink/registry.py`. An adapter is only reachable while
+`enabled` is true, so a rule can be withdrawn without a release.
+
+| Platform | Destination patterns | iOS scheme | Android package | State |
+| --- | --- | --- | --- | --- |
+| YouTube | `youtube.com/watch?v={id}`, `youtu.be/{id}`, `/shorts/{id}`, `/channel/{id}`, `/@{handle}` | `youtube://watch?v={id}` | `com.google.android.youtube` | enabled |
+| Instagram | `instagram.com/{user}`, `/p/{code}`, `/reel/{code}`, `instagr.am/p/{code}` | `instagram://user?username={u}`, `instagram://media?id={media_id}` | `com.instagram.android` | enabled |
+| Spotify | `open.spotify.com/{kind}/{id}` | `spotify://{kind}/{id}` | `com.spotify.music` | enabled |
+| X / Twitter | `x.com/{user}/status/{id}`, `x.com/{user}` | `twitter://status?id={id}`, `twitter://user?screen_name={u}` | `com.twitter.android` | enabled |
+| TikTok | `tiktok.com/@{u}/video/{id}`, `vm.tiktok.com/{id}`, `tiktok.com/@{u}` | `snssdk1233://aweme/detail/{id}` | `com.zhiliaoapp.musically` | enabled |
+| WhatsApp | `wa.me/{phone}`, `api.whatsapp.com/send?phone=` | `whatsapp://send?phone={phone}` | `com.whatsapp` | enabled |
+| Telegram | `t.me/{name}` | `tg://resolve?domain={name}` | `org.telegram.messenger` | enabled |
+| Amazon India | `amazon.in/dp/{asin}` | web fallback | `in.amazon.mShop.android.shopping` | enabled |
+| Flipkart | `flipkart.com/.../p/{pid}` | web fallback | `com.flipkart.android` | enabled |
+| Facebook | `facebook.com/{page}` | needs a numeric page id | `com.facebook.katana` | **disabled** |
+
+An adapter may declare a per-target `derive` step. Instagram posts use it to
+turn the post short code into the numeric media id that
+`instagram://media?id=` needs.
 
 ### 3.2 Instagram shortcode → media ID
 

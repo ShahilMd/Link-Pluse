@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "comment": "Deep link platform adapters. Rules are data so that third party app changes can be shipped without a database migration. An adapter stays disabled until the device test matrix confirms it (docs/DEEP_LINKING_ENGINE.md section 11).",
+  "adapters": [
+    {
+      "platform": "youtube",
+      "display_name": "YouTube",
+      "priority": 10,
+      "enabled": true,
+      "android_package": "com.google.android.youtube",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.|m\\.)?youtube\\.com/watch\\?(?:[^#]*&)?v=(?P<video_id>[A-Za-z0-9_-]{11})",
+          "content_type": "video",
+          "ios_scheme": "youtube://watch?v={video_id}"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?youtu\\.be/(?P<video_id>[A-Za-z0-9_-]{11})",
+          "content_type": "video",
+          "ios_scheme": "youtube://watch?v={video_id}"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?youtube\\.com/shorts/(?P<video_id>[A-Za-z0-9_-]{11})",
+          "content_type": "video",
+          "ios_scheme": "youtube://watch?v={video_id}"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?youtube\\.com/channel/(?P<channel_id>[A-Za-z0-9_-]{10,})",
+          "content_type": "channel"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?youtube\\.com/@(?P<handle>[A-Za-z0-9_.-]{3,})",
+          "content_type": "profile"
+        }
+      ]
+    },
+    {
+      "platform": "instagram",
+      "display_name": "Instagram",
+      "priority": 20,
+      "enabled": true,
+      "android_package": "com.instagram.android",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.)?instagram\\.com/(?:p|reel|reels|tv)/(?P<shortcode>[A-Za-z0-9_-]{5,})",
+          "content_type": "post",
+          "ios_scheme": "instagram://media?id={media_id}",
+          "derive": {
+            "media_id": "instagram_media_id"
+          }
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?instagr\\.am/(?:p|reel|reels)/(?P<shortcode>[A-Za-z0-9_-]{5,})",
+          "content_type": "post",
+          "ios_scheme": "instagram://media?id={media_id}",
+          "derive": {
+            "media_id": "instagram_media_id"
+          }
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?instagram\\.com/(?P<username>[A-Za-z0-9_.]{1,30})/?$",
+          "content_type": "profile",
+          "ios_scheme": "instagram://user?username={username}"
+        }
+      ]
+    },
+    {
+      "platform": "spotify",
+      "display_name": "Spotify",
+      "priority": 30,
+      "enabled": true,
+      "android_package": "com.spotify.music",
+      "targets": [
+        {
+          "pattern": "^https?://open\\.spotify\\.com/(?P<kind>track|album|playlist|artist|episode|show)/(?P<spotify_id>[A-Za-z0-9]{10,})",
+          "content_type": "track",
+          "ios_scheme": "spotify://{kind}/{spotify_id}"
+        }
+      ]
+    },
+    {
+      "platform": "x",
+      "display_name": "X",
+      "priority": 40,
+      "enabled": true,
+      "android_package": "com.twitter.android",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.|mobile\\.)?(?:x|twitter)\\.com/(?P<username>[A-Za-z0-9_]{1,15})/status(?:es)?/(?P<status_id>\\d+)",
+          "content_type": "post",
+          "ios_scheme": "twitter://status?id={status_id}"
+        },
+        {
+          "pattern": "^https?://(?:www\\.|mobile\\.)?(?:x|twitter)\\.com/(?P<username>[A-Za-z0-9_]{1,15})/?$",
+          "content_type": "profile",
+          "ios_scheme": "twitter://user?screen_name={username}"
+        }
+      ]
+    },
+    {
+      "platform": "tiktok",
+      "display_name": "TikTok",
+      "priority": 50,
+      "enabled": true,
+      "android_package": "com.zhiliaoapp.musically",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.)?tiktok\\.com/@(?P<username>[A-Za-z0-9_.]+)/video/(?P<video_id>\\d+)",
+          "content_type": "video",
+          "ios_scheme": "snssdk1233://aweme/detail/{video_id}"
+        },
+        {
+          "pattern": "^https?://(?:vm|vt)\\.tiktok\\.com/(?P<video_id>[A-Za-z0-9]+)",
+          "content_type": "video",
+          "ios_scheme": "snssdk1233://aweme/detail/{video_id}"
+        },
+        {
+          "pattern": "^https?://(?:www\\.)?tiktok\\.com/@(?P<username>[A-Za-z0-9_.]+)",
+          "content_type": "profile"
+        }
+      ]
+    },
+    {
+      "platform": "whatsapp",
+      "display_name": "WhatsApp",
+      "priority": 60,
+      "enabled": true,
+      "android_package": "com.whatsapp",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.)?wa\\.me/(?P<phone>\\d{6,15})",
+          "content_type": "chat",
+          "ios_scheme": "whatsapp://send?phone={phone}"
+        },
+        {
+          "pattern": "^https?://api\\.whatsapp\\.com/send\\?phone=(?P<phone>\\d{6,15})",
+          "content_type": "chat",
+          "ios_scheme": "whatsapp://send?phone={phone}"
+        }
+      ]
+    },
+    {
+      "platform": "telegram",
+      "display_name": "Telegram",
+      "priority": 70,
+      "enabled": true,
+      "android_package": "org.telegram.messenger",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.)?t\\.me/(?P<username>[A-Za-z0-9_]{5,})",
+          "content_type": "chat",
+          "ios_scheme": "tg://resolve?domain={username}"
+        }
+      ]
+    },
+    {
+      "platform": "amazon",
+      "display_name": "Amazon",
+      "priority": 80,
+      "enabled": true,
+      "android_package": "in.amazon.mShop.android.shopping",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.)?amazon\\.in/(?:dp|gp/product)/(?P<asin>[A-Za-z0-9]{10})",
+          "content_type": "product"
+        }
+      ]
+    },
+    {
+      "platform": "flipkart",
+      "display_name": "Flipkart",
+      "priority": 90,
+      "enabled": true,
+      "android_package": "com.flipkart.android",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.)?flipkart\\.com/[^/]*/p/(?P<product_id>[A-Za-z0-9]+)",
+          "content_type": "product"
+        }
+      ]
+    },
+    {
+      "platform": "facebook",
+      "display_name": "Facebook",
+      "priority": 100,
+      "enabled": false,
+      "android_package": "com.facebook.katana",
+      "comment": "Disabled: fb:// needs a numeric page id, which a vanity URL does not provide. The intent still opens the app on Android.",
+      "targets": [
+        {
+          "pattern": "^https?://(?:www\\.|m\\.)?facebook\\.com/(?P<page>[A-Za-z0-9.]{2,})",
+          "content_type": "page"
+        }
+      ]
+    }
+  ]
+}
