@@ -1,7 +1,9 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
-from app.database import engine
+from app.database import get_db
 from app.routes import api_router, redirect_router
 
 app = FastAPI(
@@ -16,15 +18,24 @@ def health_check():
     return {"status": "OK"}
 
 @app.get("/health/db", tags=["Health Check"])
-def health_check_db():
-    
-    with engine.connect() as connection:
-        result = connection.execute(text("SELECT 1")).fetchone()
-        
-        if result[0] == 1:
-            return {"database": "connected"}
-        else:
-            return {"status": "Database connection failed"}
+def health_check_db(db: Session = Depends(get_db)):
+
+    try:
+        result = db.execute(text("SELECT 1")).fetchone()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection failed",
+        )
+
+    if result[0] == 1:
+        return {"database": "connected"}
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection failed",
+        )
     
 
 
