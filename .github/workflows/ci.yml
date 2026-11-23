@@ -58,3 +58,56 @@ jobs:
           uv run alembic upgrade head
           uv run alembic downgrade base
           uv run alembic upgrade head
+
+  web:
+    name: Web application
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: linkpulse_test
+          POSTGRES_PASSWORD: linkpulse_test_pass
+          POSTGRES_DB: linkpulse_auth
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U linkpulse_test -d linkpulse_auth"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      BETTER_AUTH_SECRET: ci-secret-not-used-for-real-traffic-000000
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_BETTER_AUTH_URL: http://localhost:3000
+      AUTH_DATABASE_URL: postgresql://linkpulse_test:linkpulse_test_pass@127.0.0.1:5433/linkpulse_auth
+      API_BASE_URL: http://127.0.0.1:5001
+
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Create the auth schema
+        run: pnpm auth:migrate
+
+      - name: Build
+        run: pnpm build

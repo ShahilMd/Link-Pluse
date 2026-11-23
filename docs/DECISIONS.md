@@ -41,6 +41,7 @@ A decision is ready to accept when its options, consequence, affected requiremen
 | D-19 | Accepted target | Deep linking only inside another app's web view | Shahil; before P3 release |
 | D-20 | Accepted target | Funnel events are excluded from the click count | Shahil; before P3 release |
 | D-21 | Accepted target | Platform rules are data, and an adapter is withdrawn by disabling it | Shahil; before P3 release |
+| D-22 | Accepted direction | Better Auth in the web app is the identity provider; FastAPI verifies its JWTs | Shahil; before public launch |
 
 Dates are planning gates from the PRD, not claims that work has been completed.
 
@@ -221,6 +222,14 @@ Dates are planning gates from the PRD, not claims that work has been completed.
 **Decision:** The platform adapters live in `app/deeplink/adapters.json` and are validated on load. An adapter only participates while `enabled` is true, so a scheme that a third party app changes can be withdrawn by editing data. Facebook ships disabled because `fb://` needs a numeric page id that a vanity URL does not provide.
 
 **Options considered:** hard coded adapters; a database table with an admin UI; a checked-in registry. **Reasoning:** third party apps change schemes without notice, so the rules must ship faster than a release cycle, and the registry is small enough to review in a pull request. **Tradeoff:** rules still travel with a deployment; a database table with an admin UI remains the right answer if the rules start changing faster than releases. **Verification evidence:** `tests/test_deeplink_classify.py` loads and validates the registry, checks for duplicate platforms, and proves a disabled adapter never matches. **Review trigger:** more frequent scheme changes than the release cycle, or a need for a support tool to disable a rule. **References:** DEEP_LINKING_ENGINE.md §3.
+
+### D-22 — Better Auth owns identity, the API verifies its tokens
+
+**Status:** Accepted direction · **Date:** November 23, 2026
+
+**Decision:** Identity is owned by Better Auth, running inside the web application. It holds credentials, sessions, verification and recovery, and issues short lived JWTs signed with an RS256 key pair. The FastAPI service stays a resource API: it fetches the public keys from the auth server's JWKS endpoint, verifies the bearer token, and owns everything else (links, campaigns, pages, analytics). The browser never sends the session cookie to the API; the web application fetches the token server side and forwards it as `Authorization: Bearer`.
+
+**Options considered:** implement auth inside FastAPI; use Better Auth as a separate Node service; use Better Auth inside the web app. **Reasoning:** Better Auth is a reviewed library and building credentials by hand is the wrong trade. A separate Node service would be a third runtime to deploy and monitor, which does not fit the near-zero operating budget. Inside the web app keeps one Node process and one Postgres instance, and the two databases (`linkpulse_auth` and the API database) stay separate. **Tradeoffs:** the API depends on the auth server for sign in, but not for request handling: the key set is cached, so an auth outage does not stop valid redirects and only affects new sign ins. The API fails closed when the auth settings are missing. A local table mirrors the account so foreign keys can point at an owner, which means one extra write on the first request of a session. **Verification evidence:** the end to end run in the P2 milestone: sign up, email verification, sign in, token issue, link creation through the API, owner scoped listing, and a second creator receiving 404 for another creator's link. **Review trigger:** a second API client that needs tokens, a need for social sign on, or a decision to make the API the only backend. **References:** FR-01, FR-02, NFR-02, SECURITY.md §5.
 
 ## 4. Next decisions in order
 

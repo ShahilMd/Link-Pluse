@@ -1,14 +1,18 @@
+import base64
 import logging
 import secrets
 import string
+import uuid
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import HTTPException, status, APIRouter, Request, Depends, Response
+from fastapi import HTTPException, status, APIRouter, Query, Request, Depends, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.auth.deps import get_current_user
+from app.auth.tokens import AuthenticatedUser
 from app.config import get_env
 from app.database import get_db
 from app.deeplink.classify import classify
@@ -25,10 +29,13 @@ from app.deeplink.respond import (
     render_interstitial,
     render_og_metadata,
 )
-from app.models import ShortLink, ClickEvents
+from app.models import ShortLink, ClickEvents, User
 from app.ratelimit import BEACON_LIMITER
 from app.schemas import (
     DeepLinkBeacon,
+    LinkOut,
+    LinkPage,
+    MeResponse,
     ShortLinkCreate,
     ShortLinkResponse,
     LinkAnalyticResponse
@@ -90,7 +97,12 @@ def public_base_url(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
 
-def _insert_link(db: Session, original_url: str, short_code: str) -> ShortLink | None:
+def _insert_link(
+    db: Session,
+    original_url: str,
+    short_code: str,
+    owner_id: str,
+) -> ShortLink | None:
     """Insert one link inside a savepoint.
 
     Returns the persisted link, or ``None`` when the unique constraint on
@@ -100,6 +112,7 @@ def _insert_link(db: Session, original_url: str, short_code: str) -> ShortLink |
     link = ShortLink(
         original_url=original_url,
         short_code=short_code,
+        owner_id=uuid.UUID(owner_id),
     )
 
     try:
@@ -115,14 +128,21 @@ def _insert_link(db: Session, original_url: str, short_code: str) -> ShortLink |
 @api_router.post(
     "",
     response_model=ShortLinkResponse,
-    status_code=status.HTTP_201_CREATED
+    status_code=status.HTTP_201_CREATED,
 )
 def create_short_link(
     payload: ShortLinkCreate,
     request: Request,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Creates a new short link for the provided original URL."""
+
+    if not current_user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Verify your email address before creating links.",
+        )
 
     original_url = str(payload.original_url)
     base_url = public_base_url(request)
@@ -130,7 +150,7 @@ def create_short_link(
     link: ShortLink | None = None
 
     if payload.alias:
-        link = _insert_link(db, original_url, payload.alias)
+        link = _insert_link(db, original_url, payload.alias, current_user.id)
 
         if link is None:
             raise HTTPException(
@@ -140,7 +160,7 @@ def create_short_link(
     else:
         for _ in range(MAX_CODE_GENERATION_ATTEMPTS):
             candidate = generate_short_code()
-            link = _insert_link(db, original_url, candidate)
+            link = _insert_link(db, original_url, candidate, current_user.id)
 
             if link is not None:
                 break
@@ -181,6 +201,115 @@ def create_short_link(
     )
 
 
+@api_router.get("", response_model=LinkPage)
+def list_links(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    limit: int = Query(default=25, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    link_status: str | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, max_length=120),
+):
+    """List the links of the signed in creator."""
+    statement = select(ShortLink).where(
+        ShortLink.owner_id == uuid.UUID(current_user.id)
+    )
+
+    if cursor:
+        statement = statement.where(ShortLink.id > _decode_cursor(cursor))
+
+    if search:
+        statement = statement.where(ShortLink.original_url.ilike(f"%{search}%"))
+
+    statement = statement.order_by(ShortLink.id).limit(limit + 1)
+
+    rows = list(db.scalars(statement).all())
+
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+
+    base_url = public_base_url(request)
+
+    return LinkPage(
+        items=[_link_out(link, base_url) for link in rows],
+        next_cursor=_encode_cursor(rows[-1].id) if has_more and rows else None,
+    )
+
+
+@api_router.get("/me", response_model=MeResponse)
+def get_me(
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Return the account behind the request."""
+    user = db.scalar(
+        select(User).where(User.id == uuid.UUID(current_user.id))
+    )
+
+    return MeResponse(
+        id=current_user.id,
+        email=current_user.email,
+        display_name=current_user.display_name,
+        plan=user.plan if user else "free",
+        email_verified=current_user.email_verified,
+    )
+
+
+@api_router.get("/{link_id}", response_model=LinkOut)
+def get_link(
+    link_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Return one link of the signed in creator."""
+    link = db.scalar(
+        select(ShortLink).where(
+            ShortLink.id == link_id,
+            ShortLink.owner_id == uuid.UUID(current_user.id),
+        )
+    )
+
+    if not link:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No short url found please type correct url",
+        )
+
+    return _link_out(link, public_base_url(request))
+
+
+def _link_out(link: ShortLink, base_url: str) -> LinkOut:
+    return LinkOut(
+        id=link.id,
+        short_code=link.short_code,
+        short_url=f"{base_url}/{link.short_code}",
+        original_url=link.original_url,
+        deep_link_enabled=link.deep_link_enabled,
+        og_title=link.og_title,
+        og_description=link.og_description,
+        og_image=link.og_image,
+        created_at=link.created_at,
+    )
+
+
+def _encode_cursor(link_id: int) -> str:
+    return base64.urlsafe_b64encode(str(link_id).encode()).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str) -> int:
+    padding = "=" * (-len(cursor) % 4)
+
+    try:
+        return int(base64.urlsafe_b64decode(cursor + padding).decode())
+    except (ValueError, UnicodeDecodeError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The cursor is not valid.",
+        ) from error
+
+
 @api_router.get(
     "/{link_id}/analytics",
     response_model= LinkAnalyticResponse
@@ -188,9 +317,15 @@ def create_short_link(
 def get_link_analytic(
     link_id:int,
     request: Request,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
-    link = db.get(ShortLink, link_id)
+    link = db.scalar(
+        select(ShortLink).where(
+            ShortLink.id == link_id,
+            ShortLink.owner_id == uuid.UUID(current_user.id),
+        )
+    )
 
     if not link:
         raise HTTPException(

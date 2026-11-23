@@ -16,13 +16,13 @@ Launch scope includes the FastAPI API, PostgreSQL, Next.js dashboard, email veri
 
 | Observation from reviewed source | Consequence before public launch |
 | --- | --- |
-| Link creation has no authentication or owner field | Implement verified-account access, ownership, and creation limits |
-| Analytics accepts a numeric link ID without authorization | Require owner-scoped reads and two-account tests; IDs are not access control |
+| Link creation now requires a verified token and records an owner | Creation limits and suspension handling are still open |
+| Analytics is owner scoped | Two-account tests prove the isolation; IDs are still not access control |
 | Redirect writes raw referrer and user-agent before returning 302 | Minimize metadata; test event-write failure isolation and loss reporting |
 | Unique short-code index exists; collision retry is absent | Keep DB uniqueness and add bounded transaction-safe collision handling |
 | SQLAlchemy and encrypted database connection settings exist | Verify actual deployment credentials, TLS, access rights, and recovery separately |
 | `/health/db` directly uses the application engine | Isolate test paths and return controlled readiness errors without internals |
-| No supplied auth, rate-limit, retention, deletion, or security-test implementation | Treat all corresponding controls below as planned, not inherited capabilities |
+| Authentication is implemented through the auth server; rate limits, retention and deletion are still to be built | Treat the remaining controls below as planned, not inherited capabilities |
 
 No production data, secrets, or runtime environments were inspected for this document. The baseline does not establish whether any deployed endpoint is exposed.
 
@@ -62,16 +62,26 @@ These are design-review scenarios, not claims that vulnerabilities have been ind
 
 ## 5. Authentication and authorization design review
 
-Complete before account implementation; record the choice in D-08 of [DECISIONS.md](DECISIONS.md).
+**Choice recorded: D-22 in [DECISIONS.md](DECISIONS.md), implemented in phase P2.**
 
-- Choose an established auth/session approach and identify which component owns passwords, verification, recovery, session storage, expiry, and revocation. Do not invent cryptography.
-- Define duplicate registration and recovery responses that avoid unnecessary account enumeration. Consider response timing as well as text.
-- If cookies carry sessions, define Secure, HttpOnly, SameSite, CSRF defense, allowed origins, and logout/revocation behavior. Cross-origin dashboard/API hosting needs an explicit CORS and credential policy.
-- If the application stores passwords, use a reviewed password-hashing library and parameters; never store plaintext or reversible passwords. If external auth is chosen, document verification and outage behavior rather than assuming provider guarantees.
-- Verification/recovery tokens must be generated securely, expire, resist replay, and avoid plaintext persistence where a hash representation is sufficient. Never log tokens.
-- Owner checks belong on every list/read/write/report/export endpoint, not just the dashboard. Campaign/link relationships must belong to the same creator.
-- Document migration of existing anonymous links. No automatic assignment to an arbitrary account.
-- Verify session revocation, suspension and limits consistently across at least two application instances.
+Better Auth, running inside the web application, owns passwords, verification, recovery, session storage, expiry and revocation. The FastAPI service is a resource API: it never sees a credential. It verifies the bearer token the web application forwards, using the public keys the auth server publishes on its JWKS endpoint.
+
+| Concern | Where it is handled | Evidence |
+| --- | --- | --- |
+| Password hashing | The auth server, scrypt by default | Library default, never a plaintext or reversible value in this project |
+| Verification and recovery tokens | The auth server, single use, expiring | The API never stores or logs a token |
+| Duplicate registration | The auth server answers the same way for an existing address, so an address cannot be probed | `emailAndPassword.requireEmailVerification` with `autoSignIn` off |
+| Session cookie | The web application origin, `Secure`, `HttpOnly`, `SameSite`, `__Host-` prefix in production | The API never receives the session cookie |
+| API authentication | A 15 minute bearer token, verified against the cached key set | `app/auth/tokens.py`, fail closed when the auth settings are missing |
+| Outage behaviour | A key set outage blocks new sign ins, not request handling; a cached key set keeps redirects working | The key set is cached for an hour and refreshed on an unknown key id |
+| Owner checks | Every list, read, write and report endpoint filters by the owner | A second creator receives a non-disclosing 404 |
+| Existing anonymous links | They keep a null owner and are never listed for any account | No automatic assignment to an arbitrary account |
+
+Still open before public launch:
+
+- The email provider. The development transport writes the messages to a local outbox; a real provider must be chosen and its delivery, retry and failure states tested.
+- Session revocation and suspension must be verified consistent across at least two application instances. The rate limiter is currently per process and must move to a shared store before the service runs on more than one replica.
+- Owner checks must be extended to campaigns, pages, exports and every future endpoint, not only the link routes.
 
 ## 6. URL safety, abuse, and resource controls
 

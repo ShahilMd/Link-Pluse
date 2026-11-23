@@ -19,9 +19,11 @@ Owner/developer: **Shahil**. Approach: learning-first, small verified steps, no 
 | Backend | Python 3.12+, FastAPI, SQLAlchemy 2.x (sync sessions), Alembic, PostgreSQL 15+, Psycopg 3 |
 | Frontend | Next.js 15 (App Router), TypeScript strict, Tailwind v4 + shadcn/ui, TanStack Query, react-hook-form + zod, Recharts, dnd-kit |
 | Public bio page | Next.js SSR (`u/[username]`) |
+| Identity | Better Auth 1.7 in the web app; the API verifies its RS256 JWTs through the JWKS endpoint (`app/auth/`) |
 | Redirect + interstitial | **FastAPI only** — never Next.js; interstitial must stay <50 KB |
 | Package/task runner | `uv` + `poe` tasks (`uv run poe dev`, `db-upgrade`, `db-downgrade`) |
 | Tests | pytest (backend, isolated DB — see §5), Vitest + Testing Library + Playwright (frontend) |
+| Web app | Next.js 15 App Router, TypeScript, Tailwind v4, in `web/`; Better Auth with the `jwt()` plugin |
 
 ## 3. Documentation map
 
@@ -58,6 +60,8 @@ Owner/developer: **Shahil**. Approach: learning-first, small verified steps, no 
 - **No git mutations** (commit/push/rebase/reset) unless Shahil explicitly asks.
 - No server-side fetching of user-submitted URLs, ever (FR-12).
 - Raw user-agent strings and IP addresses are **never persisted** — parsed fields only (NFR-01).
+- Never handle a password, a session token or a verification token in the API. It verifies signed tokens and nothing else.
+- The auth database and the API database are separate. A migration must never touch both.
 - The redirect hot path must stay fast and dependency-light: no new blocking I/O without a recorded decision.
 
 ## 6. Coding standards
@@ -74,9 +78,22 @@ Owner/developer: **Shahil**. Approach: learning-first, small verified steps, no 
 3. Privacy/security invariants in §5 hold.
 4. Docs updated; open questions recorded in `docs/DECISIONS.md`.
 
-## 8. Current state (as of Nov 22, 2026)
+## 8. Current state (as of Nov 23, 2026)
 
-- Implemented: link creation, 302 redirect with synchronous event insert, total-click count, health endpoints, initial migration (see PRD §5 inventory).
-- In progress: P0 test isolation (ROADMAP §6 backlog T-001…T-009).
-- Not started: auth/ownership, deep-link engine, bio pages, analytics v2, dashboard.
-- Known baseline gaps: no auth/ownership, raw referrer+UA stored (must be replaced, DATABASE_SCHEMA rev 04), redirect blocked by analytics commit, `/health/db` bypasses session override.
+- Implemented: the link engine (trusted origin, destination and alias policies, collision retry, failure contract), the deep link engine (client classification, platform adapters, Android intent, iOS interstitial, crawler metadata, funnel events), accounts and ownership (Better Auth, JWT verification, owner scoped resources), and the web application shell with sign up, verification, sign in, recovery and a first dashboard.
+- Test evidence: 191 Python tests against the guarded database, plus an end to end run against the real services.
+- Not started: bio pages, campaigns, the analytics v2 endpoints, the dashboard design system, QR codes, custom domains.
+- Known gaps: the rate limiter is per process and must move to a shared store before more than one replica; the email transport writes to a local outbox until a provider is chosen; the links that existed before accounts did stay ownerless and are not listed for anyone; the device test matrix for the deep link adapters still needs real phones.
+
+### Running it locally
+
+```bash
+docker compose up -d db-test          # guarded Postgres, also creates linkpulse_auth
+uv run poe db-upgrade                 # API schema
+uv run pytest                         # API tests
+cd web && pnpm install
+cp .env.example .env.local            # then set BETTER_AUTH_SECRET
+pnpm auth:migrate                    # auth server schema
+pnpm dev                             # web app on :3000
+uv run poe dev                       # API on :5001
+```

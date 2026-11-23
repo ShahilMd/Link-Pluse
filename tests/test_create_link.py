@@ -253,7 +253,7 @@ def test_create_short_link_fails_cleanly_when_codes_are_exhausted(client, monkey
     assert response.status_code == 503, response.text
 
 
-def test_concurrent_alias_claim_has_exactly_one_winner(test_engine):
+def test_concurrent_alias_claim_has_exactly_one_winner(test_engine, signing_key):
     """Two simultaneous claims of the same alias must not both succeed."""
     import threading
 
@@ -263,6 +263,10 @@ def test_concurrent_alias_claim_has_exactly_one_winner(test_engine):
 
     from app.database import get_db
     from app.main import app
+
+    from conftest import make_token
+
+    token = make_token(signing_key)
 
     def override_get_db():
         session = Session(test_engine)
@@ -278,7 +282,9 @@ def test_concurrent_alias_claim_has_exactly_one_winner(test_engine):
     barrier = threading.Barrier(2)
 
     def claim() -> None:
-        with TestClient(app) as test_client:
+        with TestClient(
+            app, headers={"Authorization": f"Bearer {token}"}
+        ) as test_client:
             barrier.wait(timeout=10)
             response = test_client.post(
                 "/api/v1/links",
