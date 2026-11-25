@@ -2,13 +2,17 @@ import uuid
 from datetime import datetime
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
+    Index,
     Text,
     String,
     Uuid,
     func,
-    ForeignKey
+    ForeignKey,
+    text,
 )
+from sqlalchemy.dialects.postgresql import CITEXT, JSONB
 from sqlalchemy.orm import Mapped, mapped_column,relationship
 
 from app.database import Base
@@ -214,3 +218,205 @@ class ClickEvents(Base):
         short_link: Mapped["ShortLink"] = relationship(
             back_populates="click_events",
         )
+
+
+class BioProfile(Base):
+    """The public page a creator owns.
+
+    One account owns one page in v2. The username is the public address,
+    so the database — not an application pre-check — decides who wins a
+    claim (DATABASE_SCHEMA.md section 2, invariant 2).
+    """
+
+    __tablename__ = "bio_profiles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+
+    # citext so "@Shahil" and "@shahil" are the same page.
+    username: Mapped[str] = mapped_column(
+        CITEXT,
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+
+    display_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    bio: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    social_icons: Mapped[list[dict]] = mapped_column(
+        JSONB,
+        nullable=False,
+        server_default="[]",
+    )
+
+    theme: Mapped[dict] = mapped_column(
+        JSONB,
+        nullable=False,
+        server_default='{"preset": "midnight", "overrides": {}}',
+    )
+
+    seo_title: Mapped[str | None] = mapped_column(String(70), nullable=True)
+    seo_description: Mapped[str | None] = mapped_column(String(160), nullable=True)
+
+    # draft | published
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        server_default="draft",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    blocks: Mapped[list["BioBlock"]] = relationship(
+        back_populates="profile",
+        cascade="all, delete-orphan",
+        order_by="BioBlock.sort_order",
+    )
+
+
+class BioBlock(Base):
+    """One row of a public page: a link, a heading, a video, and so on."""
+
+    __tablename__ = "bio_blocks"
+
+    __table_args__ = (
+        Index("ix_bio_blocks_profile_id_sort_order", "profile_id", "sort_order"),
+        Index(
+            "uq_bio_blocks_single_social_row",
+            "profile_id",
+            unique=True,
+            postgresql_where=text("type = 'social_icons'"),
+        ),
+        CheckConstraint(
+            "sort_order >= 0",
+            name="ck_bio_blocks_sort_order_non_negative",
+        ),
+        CheckConstraint(
+            "NOT (url IS NOT NULL AND short_link_id IS NOT NULL)",
+            name="ck_bio_blocks_url_xor_short_link",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("bio_profiles.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # link | smart_link_ref | header | text | image | video_embed |
+    # social_icons | divider
+    type: Mapped[str] = mapped_column(String(24), nullable=False)
+
+    # Dense ordering inside one page, maintained by the reorder endpoint.
+    sort_order: Mapped[int] = mapped_column(nullable=False, server_default="0")
+
+    title: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Set for a block that points at a smart link, so the block inherits the
+    # deep link engine and the link's own analytics.
+    short_link_id: Mapped[int | None] = mapped_column(
+        ForeignKey("short_links.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    payload: Mapped[dict] = mapped_column(
+        JSONB,
+        nullable=False,
+        server_default="{}",
+    )
+
+    is_visible: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default="true",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    profile: Mapped["BioProfile"] = relationship(back_populates="blocks")
+
+
+class BioPageEvent(Base):
+    """One view or one block tap on a public page.
+
+    Only parsed client facts are stored. The raw user agent and the IP
+    address never reach this table (PRD NFR-01).
+    """
+
+    __tablename__ = "bio_page_events"
+
+    __table_args__ = (
+        Index(
+            "ix_bio_page_events_bio_profile_id_occurred_at",
+            "bio_profile_id",
+            "occurred_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    bio_profile_id: Mapped[int] = mapped_column(
+        ForeignKey("bio_profiles.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    block_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bio_blocks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    # page_view | block_click
+    event_type: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    referrer_host: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    device_type: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    os: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    source_app: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True)
+
+    is_bot: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default="false",
+    )

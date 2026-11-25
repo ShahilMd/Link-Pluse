@@ -47,6 +47,34 @@ RESERVED_CODES = frozenset(
     }
 )
 
+USERNAME_MIN_LENGTH = 3
+USERNAME_MAX_LENGTH = 30
+ALLOWED_USERNAME_CHARACTERS = frozenset(
+    "abcdefghijklmnopqrstuvwxyz0123456789_."
+)
+
+#: Names a public page may never claim. The list starts with the route names
+#: the application serves and adds the paths the product is expected to grow
+#: into, so a page can never shadow a future system route (BIO_PAGES.md 2.1).
+RESERVED_USERNAMES = RESERVED_CODES | frozenset(
+    {
+        "about",
+        "analytics",
+        "bio",
+        "blog",
+        "campaigns",
+        "events",
+        "help",
+        "links",
+        "mail",
+        "me",
+        "privacy",
+        "status",
+        "terms",
+        "www",
+    }
+)
+
 #: Host names that point back at LinkPulse itself. Linking to them would
 #: create a redirect loop.
 _LOOPBACK_HOSTNAMES = frozenset({"localhost", "localhost.localdomain"})
@@ -58,6 +86,10 @@ class InvalidDestination(ValueError):
 
 class InvalidAlias(ValueError):
     """The submitted custom alias violates the alias policy."""
+
+
+class InvalidUsername(ValueError):
+    """The submitted page username violates the username policy."""
 
 
 def _is_blocked_ip(hostname: str) -> bool:
@@ -182,5 +214,42 @@ def normalize_alias(alias: str) -> str:
 
     if normalized in RESERVED_CODES:
         raise InvalidAlias("That alias is reserved. Please choose another.")
+
+    return normalized
+
+
+def is_reserved_username(username: str) -> bool:
+    """Return True when a username belongs to the product itself."""
+    return username in RESERVED_USERNAMES
+
+
+def normalize_username(username: str) -> str:
+    """Normalize and validate a public page username.
+
+    Usernames are case insensitive and stored lowercase, so a shared link
+    has exactly one address regardless of how it was typed.
+    """
+    if not isinstance(username, str):
+        raise InvalidUsername("Username must be a string.")
+
+    normalized = username.strip().lower()
+
+    if not normalized:
+        raise InvalidUsername("Username must not be empty.")
+
+    if not (USERNAME_MIN_LENGTH <= len(normalized) <= USERNAME_MAX_LENGTH):
+        raise InvalidUsername(
+            f"Username must be between {USERNAME_MIN_LENGTH} and "
+            f"{USERNAME_MAX_LENGTH} characters."
+        )
+
+    if not set(normalized) <= ALLOWED_USERNAME_CHARACTERS:
+        raise InvalidUsername(
+            "Username may only contain lowercase letters, digits, "
+            "underscores and dots."
+        )
+
+    if is_reserved_username(normalized):
+        raise InvalidUsername("That username is reserved. Please choose another.")
 
     return normalized

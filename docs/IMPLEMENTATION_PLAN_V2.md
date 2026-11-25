@@ -96,6 +96,8 @@ Collision retry, trusted origin, URL validation policy, migration checks, CI. **
 
 **Goal:** creator claims `/@username`, builds a themed page from blocks, publishes; public SSR page renders fast and records views/clicks.
 
+> **Status: BIO-01, BIO-02 and BIO-03 implemented November 24–25, 2026.** Delivered: migration `20261123_05` creating `bio_profiles`, `bio_blocks` and `bio_page_events` with a case-insensitive unique username (D-23); `PUT`/`GET /api/v1/bio/profile` and `GET /api/v1/bio/username-available`, all owner scoped, with verified-account gating, per-field save semantics (D-24) and the same URL policy as smart links for avatars and social icons; the full blocks API with per-type validation, append/reorder/delete under a page row lock, a dense order invariant, and database-enforced block rules (D-25); the theme engine with the ten DESIGN_PLAN presets as data, plan gating and a resolved-theme AA contrast gate, the public `GET /api/v1/bio/themes` gallery, a JSON Schema exported to `web/src/lib/theme.schema.json` and a zod mirror that reads its enums from that document (D-26). Evidence: 106 bio tests, 297 in total, a `downgrade 20261123_04` → `upgrade head` rehearsal on the guarded database, and `pnpm typecheck` clean in the web app. Still open in this phase: BIO-04 public page, BIO-05 editor.
+
 ### TASK-BIO-01 — Schema + profile API
 - **Depends-on:** P2. **Files:** alembic rev 05, `app/models.py`, `app/routes_bio.py`, `app/schemas_bio.py`, tests
 - `bio_profiles` + `bio_blocks` tables; `PUT /bio/profile` (create-or-update, transactional username claim), `GET /bio/username-available`, `GET /bio/profile`.

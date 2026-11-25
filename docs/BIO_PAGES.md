@@ -61,6 +61,8 @@ Constraints: ≤50 blocks per page, ordering via explicit `sort_order`, soft `is
 - `button.radius`: `none | sm | md | full`
 - `font`: from a curated list of 6 (see DESIGN_PLAN.md); system-font fallbacks mandatory.
 
+> **Applied in v1 (TASK-BIO-03).** The validator lives in `app/themes.py`; the browser mirror reads `web/src/lib/theme.schema.json`, which is exported from it. `background.type` accepts `solid` and `gradient` only — `image` and `animated` are deferred (storage and a motion budget) and answer `422`. Overrides are a paid feature, and every resolved theme must clear WCAG AA 4.5:1 for body text and button labels or the save is refused.
+
 ### 3.2 Preset gallery (v1 ships 10, defined in code — see DESIGN_PLAN.md §5)
 
 Free tier: 4 presets, overrides locked (preset fields only). Paid: all 10 + overrides + custom colors.

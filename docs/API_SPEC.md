@@ -69,17 +69,58 @@ Standard owner CRUD: `POST /campaigns`, `GET /campaigns`, `PATCH /campaigns/{id}
 
 ## 6. Bio pages (`/bio`)
 
+All routes require a bearer token and are owner scoped: a page is only ever addressed through the account that owns it, so there is no id that could point at another creator's page.
+
 | Method | Path | Body → Response | Notes |
 | --- | --- | --- | --- |
-| GET | `/bio/username-available?u=` | `{available: bool}` | Debounced UX check; not a reservation |
-| PUT | `/bio/profile` | profile fields → `BioProfileOut` | Creates on first call; 409 `username_taken` |
-| GET | `/bio/profile` | → `BioProfileOut` + blocks | |
-| POST | `/bio/blocks` | `{type, title?, url?, short_link_id?, payload?}` → 201 block | ≤50 blocks |
-| PATCH | `/bio/blocks/{id}` | partial → block | |
-| POST | `/bio/blocks/reorder` | `{ordered_ids: [...]}` → 204 | Transactional dense renumber |
-| DELETE | `/bio/blocks/{id}` | → 204 | |
-| GET | `/bio/themes` | → preset gallery (from registry) | Public |
+| GET | `/bio/username-available?u=` | `{available: bool, reason: "invalid"\|"reserved"\|"taken"\|null, message: string\|null}` | Debounced UX check; **not a reservation** — the unique constraint decides a race. The caller's own username reports as available. |
+| PUT | `/bio/profile` | profile fields → `BioProfileOut` | `201` on the first call, `200` afterwards; `409 username_taken`; `422 username` when creating without one; `403` when an unverified account tries to claim or publish. `username` stays required for creation. |
+| GET | `/bio/profile` | → `BioProfileOut` + `blocks[]` | `404 profile_not_claimed` before the first `PUT`; another creator's page is never visible |
+| POST | `/bio/blocks` | `{type, title?, url?, short_link_id?, payload?, is_visible?}` → 201 block | Appended at the end; ≤50 blocks (`422`); exact block types per BIO_PAGES.md §2.2 |
+| PATCH | `/bio/blocks/{id}` | partial → 200 block | Merged with the stored block, then validated as a whole; changing `type` clears the fields and payload of the old type |
+| POST | `/bio/blocks/reorder` | `{ordered_ids: [...]}` → 204 | Must list **every** block of the page exactly once; one transaction, dense `0..n-1` |
+| DELETE | `/bio/blocks/{id}` | → 204 | Remaining blocks are renumbered, so no gaps accumulate |
+| GET | `/bio/themes` | → 10 preset documents | **Public** (no token): the editor, the marketing gallery and the renderer read one registry. Each entry carries its tokens plus resolved `css_variables` |
 | GET | `/bio/analytics` | views series, block CTR table | `?from=&to=` |
+
+Block rules worth knowing:
+
+- `link` needs a `title` and a `url`; `payload` is `{style: normal|featured, thumbnail?}`.
+- `smart_link_ref` needs `short_link_id` **of the caller's own link**; another creator's id answers `404`, like an id that does not exist.
+- `header`/`text` need `payload.text` (120/300 chars), `image` needs `payload.image_url` + `payload.alt` (+ optional `link_url`), `video_embed` needs `payload.provider` (`youtube|instagram|tiktok`) + `payload.video_url`, `social_icons` and `divider` carry no payload.
+- Every URL in a block obeys the smart-link destination policy (FR-12): http(s) only, no credentials, no loopback/private literal, no LinkPulse host.
+- A page may hold **one** `social_icons` row; a second one answers `409`.
+- Unknown payload keys answer `422`.
+- Deleting a smart link nulls `short_link_id` on the blocks that referenced it and hides them, so a page never renders a dead button.
+
+```json
+{"id": 4, "type": "link", "sort_order": 0, "title": "My site",
+ "url": "https://example.com", "short_link_id": null,
+ "payload": {"style": "normal"}, "is_visible": true}
+```
+
+
+`PUT /bio/profile` semantics: fields that are **omitted keep their stored value**; a field sent as `null` clears it. This keeps a stale second tab from blanking a page it loaded earlier. `username` is normalized to lowercase, must match `^[a-z0-9_.]{3,30}$`, and must not be a reserved word.
+
+Theme rules (`theme: {preset, overrides}`, BIO_PAGES.md §3):
+
+- `preset` must be one of the ten ids from `GET /bio/themes`; anything else is `422`.
+- `overrides` accepts only `background`, `button`, `colors` and `font`, and only the tokens documented in the shared JSON Schema (`web/src/lib/theme.schema.json`, exported from `app/themes.py`). An unknown key or a non-hex colour is `422` with a field location.
+- The free tier uses the four free presets and **no overrides**: a paid preset or any override answers `403`.
+- A theme whose body text or button label would fall below WCAG AA (4.5:1) on either background stop answers `422`, naming the ratio.
+- Overrides are stored with their wire aliases and without nulls, so `GET /bio/profile` returns exactly what was accepted.
+
+```json
+{
+  "id": 1, "username": "shahil", "display_name": "Shahil", "bio": "…",
+  "avatar_url": null,
+  "social_icons": [{"platform": "instagram", "url": "https://instagram.com/…"}],
+  "theme": {"preset": "midnight", "overrides": {}},
+  "seo_title": null, "seo_description": null,
+  "status": "draft", "created_at": "…", "updated_at": "…", "blocks": []
+}
+```
+
 
 ## 7. Public surface (no auth)
 
@@ -90,6 +131,7 @@ Standard owner CRUD: `POST /campaigns`, `GET /campaigns`, `PATCH /campaigns/{id}
 | `POST /api/v1/events/beacon` | FastAPI | `{code, action}` → 204; rate-limited; payload allow-list only |
 | `GET /@{username}` | Next.js public app | SSR bio page (BIO_PAGES.md); unknown → branded 404 |
 | `POST /api/v1/public/bio/{username}/block-click` | FastAPI | `{block_id}` → 204 block_click event; rate-limited |
+| `GET /api/v1/bio/themes` | FastAPI | Public preset gallery (10 documents); no token |
 
 ## 8. Limits (defaults, tune before launch — FR-17)
 

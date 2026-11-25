@@ -78,6 +78,7 @@ Every screen ships with: loading skeleton, empty state, error state, and (dashbo
 ## 5. Design system implementation
 
 - Tokens from DESIGN_PLAN.md mapped to CSS custom properties + Tailwind theme. **Bio themes reuse the same mechanism** (`--lp-*` variables) so dashboard and public pages share one theme engine.
+- The browser-side bio theme validator is `src/lib/theme-schema.ts`. It builds its zod schema from `src/lib/theme.schema.json`, which is exported from the API's Pydantic model (`uv run poe theme-schema`), so preset ids and token rules have one definition. The editor shows a contrast warning from the same resolved tokens the API enforces.
 - Components: Button, Input, Select, Dialog, Sheet, Tabs, Table, Card, Badge, Tooltip, Toast, Skeleton, EmptyState, StatCard, Chart primitives, BlockRenderer (per bio block type), ThemePicker, ColorField (with contrast validator).
 - Dark mode: dashboard supports system/light/dark. Public bio pages ignore it — the creator's theme is the source of truth.
 - Motion: 150–200 ms ease-out transitions only; `prefers-reduced-motion` respected everywhere.

@@ -126,7 +126,7 @@ erDiagram
 | `is_visible` | boolean | NOT NULL default `true` |
 | `created_at` / `updated_at` | timestamptz | |
 
-CHECK: exactly one of `url` / `short_link_id` for clickable blocks; `sort_order >= 0`. Composite INDEX `(profile_id, sort_order)`.
+CHECK: `url` and `short_link_id` are never both set (the per-type "exactly one" rule is enforced by the API); `sort_order >= 0`. Composite INDEX `(profile_id, sort_order)`. Partial UNIQUE index on `profile_id` where `type = 'social_icons'` (the social row is placeable once). A `BEFORE UPDATE OF short_link_id` trigger hides a `smart_link_ref` block when its reference becomes NULL, so a page never renders a dead button when a smart link is deleted.
 
 ### `bio_page_events`
 
@@ -171,3 +171,6 @@ Same shape as the adapter registry in DEEP_LINKING_ENGINE.md §3. Add when an ad
 | `06_tombstones` | code_tombstones | — |
 
 Each revision: tested upgrade on a fresh isolated DB + downgrade rehearsal (M1 gate G1).
+
+**Applied so far:** `02`–`05`. Revision `05_bio` creates `bio_profiles`, `bio_blocks` and `bio_page_events` and enables the `citext` extension, because a username is a public address and must be unique regardless of case (`@Shahil` and `@shahil` are one page). The downgrade drops the three tables and leaves the extension in place. Evidence: `tests/test_bio_profile.py` runs against the migrated schema, and the rehearsal (`downgrade 20261123_04` → `upgrade head`) was run on the guarded test database.
+

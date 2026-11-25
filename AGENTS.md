@@ -78,11 +78,11 @@ Owner/developer: **Shahil**. Approach: learning-first, small verified steps, no 
 3. Privacy/security invariants in §5 hold.
 4. Docs updated; open questions recorded in `docs/DECISIONS.md`.
 
-## 8. Current state (as of Nov 23, 2026)
+## 8. Current state (as of Nov 25, 2026)
 
-- Implemented: the link engine (trusted origin, destination and alias policies, collision retry, failure contract), the deep link engine (client classification, platform adapters, Android intent, iOS interstitial, crawler metadata, funnel events), accounts and ownership (Better Auth, JWT verification, owner scoped resources), and the web application shell with sign up, verification, sign in, recovery and a first dashboard.
-- Test evidence: 191 Python tests against the guarded database, plus an end to end run against the real services.
-- Not started: bio pages, campaigns, the analytics v2 endpoints, the dashboard design system, QR codes, custom domains.
+- Implemented: the link engine (trusted origin, destination and alias policies, collision retry, failure contract), the deep link engine (client classification, platform adapters, Android intent, iOS interstitial, crawler metadata, funnel events), accounts and ownership (Better Auth, JWT verification, owner scoped resources), the web application shell with sign up, verification, sign in, recovery and a first dashboard, and the bio-page pillar API (profile claim and read, full block CRUD with reorder, the ten-preset theme engine with plan gating and AA contrast checks, migration `20261123_05`).
+- Test evidence: 297 Python tests against the guarded database, a clean `pnpm typecheck` in the web app, plus an end to end run against the real services.
+- Not started: the public bio page and editor, campaigns, the analytics v2 endpoints, the dashboard design system, QR codes, custom domains.
 - Known gaps: the rate limiter is per process and must move to a shared store before more than one replica; the email transport writes to a local outbox until a provider is chosen; the links that existed before accounts did stay ownerless and are not listed for anyone; the device test matrix for the deep link adapters still needs real phones.
 
 ### Running it locally

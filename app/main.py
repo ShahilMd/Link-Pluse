@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.routes import api_router, events_router, redirect_router
+from app.routes_bio import bio_router
 
 app = FastAPI(
     title="LinkPulse API",
@@ -42,6 +43,7 @@ def health_check_db(db: Session = Depends(get_db)):
 
 app.include_router(api_router)
 app.include_router(events_router)
+app.include_router(bio_router)
 app.include_router(redirect_router)
 
 
