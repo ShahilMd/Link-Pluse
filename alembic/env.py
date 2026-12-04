@@ -17,6 +17,21 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def include_object(object_, name, type_, reflected, compare_to):
+    """Keep the API migration diff scoped away from Better Auth tables.
+
+    Auth and resource models share the Supabase Postgres project by deployment
+    choice, but Better Auth owns its own schema objects and migration history.
+    Alembic must never propose dropping them.
+    """
+    if type_ == "table" and reflected and (
+        name.startswith("auth_") or name == "jwks"
+    ):
+        return False
+
+    return True
+
+
 def migration_database_url() -> str:
     """Return the URL the migration should run against.
 
@@ -34,10 +49,11 @@ def run_migrations_offline() -> None:
     """Generate SQL without opening a database connection."""
     context.configure(
         url=migration_database_url(),
-        target_metadata=target_metadata,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-        compare_type=True,
+            target_metadata=target_metadata,
+            literal_binds=True,
+            dialect_opts={"paramstyle": "named"},
+            compare_type=True,
+            include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -59,6 +75,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
+            include_object=include_object,
         )
 
         with context.begin_transaction():

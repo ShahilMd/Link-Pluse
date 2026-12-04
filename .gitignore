@@ -49,9 +49,14 @@ dist/
 .DS_Store
 Thumbs.db
 
-
 .vscode
-
+.agents
+.github
+.codex
+.taste-skill
+.impeccable
+.opencode
+.github
 # docs/ is intentionally tracked: PRD, architecture, and the agent task plan
 # are the product's source of truth and must be versioned with the code.
 
