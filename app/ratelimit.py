@@ -50,3 +50,6 @@ class SlidingWindowLimiter:
 #: docs/API_SPEC.md section 8 and are revisited before public launch.
 BEACON_LIMITER = SlidingWindowLimiter(limit=60, window_seconds=60)
 REDIRECT_LIMITER = SlidingWindowLimiter(limit=120, window_seconds=60)
+#: Bio page views and block taps share one bucket per visitor, so one open
+#: page cannot flood the event table.
+BIO_EVENT_LIMITER = SlidingWindowLimiter(limit=60, window_seconds=60)

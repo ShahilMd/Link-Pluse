@@ -22,10 +22,26 @@ class EnvLoader(BaseSettings):
     AUTH_ISSUER: str | None = None
     AUTH_AUDIENCE: str | None = None
 
+    # Public bio page beacons. The public renderer lives on another origin
+    # (the web app), so these are the only cross-origin calls the API
+    # accepts. Empty means no cross-origin request is allowed.
+    BIO_EVENT_ORIGINS: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
     )
+
+    def bio_event_origins(self) -> list[str]:
+        """Return the allowed beacon origins as a clean list."""
+        if not self.BIO_EVENT_ORIGINS:
+            return []
+
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.BIO_EVENT_ORIGINS.split(",")
+            if origin.strip()
+        ]
 
 
 get_env = EnvLoader()

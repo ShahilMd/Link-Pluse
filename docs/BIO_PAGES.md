@@ -77,8 +77,9 @@ Free tier: 4 presets, overrides locked (preset fields only). Paid: all 10 + over
 ## 4. Public URL & routing
 
 - Canonical: `https://lnkpls.me/@{username}` — the `@` prefix cleanly separates the bio namespace from short codes without a reserved-word fight.
-- Trailing behavior: `/@user` → 301 to canonical casing (lowercase); unknown user → branded 404 with "claim this name" CTA.
-- OG/Twitter meta from profile fields + auto-generated share card (post-launch: dynamic OG image).
+- The route file is `web/src/app/u/[username]/page.tsx`; `web/src/middleware.ts` rewrites `/@{username}` to `/u/{username}` internally, so the visitor still sees the canonical address. A non-lowercase handle gets a 301 redirect to the lowercase form first.
+- Trailing behavior: `/@user` → 200; `/@User` → 301 to `/u/user` (URL preserved as `/@user` after rewrite); unknown user → branded 404 with "claim this name" CTA.
+- OG/Twitter meta from profile fields; dynamic OG image is post-launch.
 - The bio page is served by the Next.js public app (see FRONTEND_PLAN.md), not the FastAPI redirect service, so theming can be rich without slowing the redirect hot path.
 
 ## 5. Editor UX (dashboard)
@@ -93,12 +94,14 @@ Free tier: 4 presets, overrides locked (preset fields only). Paid: all 10 + over
 
 Two event types (see ANALYTICS_SPEC.md):
 
-- `page_view` — one per eligible GET of the public page (bots excluded from headline metrics).
+- `page_view` — one per eligible painted page, sent by a tiny client beacon. The API parses the visitor's user agent, stores only parsed facts, and marks known crawlers as `is_bot`. Because the beacon runs on the client, a crawler that does not execute scripts is naturally excluded from headline metrics.
 - `block_click` — one per block tap, with `block_id`, block type, and destination host. Clicks on `smart_link_ref` blocks ALSO generate the normal link click event when the smart link resolves, giving the creator both page-level and link-level views.
+
+The beacons are cross-origin `POST`s to the API. CORS is enabled only for the origins listed in `BIO_EVENT_ORIGINS`, only `POST` and `Content-Type`, and never credentials. The API's per-process rate limiter is reused here but must move to a shared store before multi-replica deployment.
 
 ## 7. Badge & branding
 
-Free tier shows a small "Made with LinkPulse" footer (removable on paid). It must never obscure content, must be `<48px` tall, and must not affect theme contrast.
+Free tier shows a small "Made with LinkPulse" footer (removable on paid). The `GET /api/v1/public/bio/{username}` payload includes `show_badge` computed from the owner's plan, so the footer never renders for paid creators. It must never obscure content, must be `<48px` tall, and must not affect theme contrast.
 
 ## 8. Acceptance highlights (full AC in IMPLEMENTATION_PLAN_V2.md tasks)
 
@@ -106,4 +109,6 @@ Free tier shows a small "Made with LinkPulse" footer (removable on paid). It mus
 - Username race: two concurrent claims → exactly one wins, loser gets a friendly 409.
 - Deleting a smart link referenced by a `smart_link_ref` block → block auto-hides with an editor warning, public page never shows a dead button.
 - Theme override that fails contrast check cannot be saved (client + server validation).
-- Public page returns correct OG meta to crawlers and renders without JS.
+- Public page returns correct OG meta to crawlers and renders without JS except for the video facade and the analytics beacon.
+- Unknown `/@username` → branded 404 with "Claim your name" CTA.
+- The canonical public address is `/@username`; `/@User` 301s to the lowercase name; `u/[username]` is the internal renderer route.

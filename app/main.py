@@ -1,17 +1,35 @@
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.config import get_env
 from app.database import get_db
 from app.routes import api_router, events_router, redirect_router
 from app.routes_bio import bio_router
+from app.routes_public import public_bio_router
 
 app = FastAPI(
     title="LinkPulse API",
     description="URL shortening and analytics service",
     version="0.1.0",
 )
+
+# The public bio page renders on the web app's origin and sends its two
+# beacons straight here. Only those origins are allowed, only a JSON POST,
+# and no credentials ever travel with them (API_SPEC.md section 7).
+_bio_event_origins = get_env.bio_event_origins()
+
+if _bio_event_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_bio_event_origins,
+        allow_methods=["POST"],
+        allow_headers=["Content-Type"],
+        allow_credentials=False,
+        max_age=600,
+    )
 
 @app.get("/health", tags=["Health Check"])
 def health_check():
@@ -44,6 +62,5 @@ def health_check_db(db: Session = Depends(get_db)):
 app.include_router(api_router)
 app.include_router(events_router)
 app.include_router(bio_router)
+app.include_router(public_bio_router)
 app.include_router(redirect_router)
-
-

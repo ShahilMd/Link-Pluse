@@ -452,3 +452,57 @@ class BioBlockReorder(BaseModel):
     """The full block order, as a list of block ids."""
 
     ordered_ids: list[int] = Field(min_length=1, max_length=MAX_BLOCKS)
+
+
+# --- Public page ----------------------------------------------------------
+
+
+class PublicBioBlock(BaseModel):
+    """A block as the public renderer receives it.
+
+    ``href`` is resolved at read time: a ``smart_link_ref`` block inherits
+    the short URL of its link, so the renderer never has to know the link
+    table. A block whose destination disappeared is already hidden in the
+    database and never reaches this shape.
+    """
+
+    id: int
+    type: str
+    title: str | None = None
+    href: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class PublicBioTheme(BaseModel):
+    """The resolved theme of a page, as CSS variables plus raw tokens."""
+
+    preset: str
+    background: dict[str, Any]
+    text: str
+    accent: str
+    button: dict[str, Any]
+    font: str
+    css_variables: dict[str, str]
+
+
+class PublicBioOut(BaseModel):
+    """A published page, addressed by username and never by id."""
+
+    username: str
+    display_name: str | None = None
+    bio: str | None = None
+    avatar_url: str | None = None
+    social_icons: list[SocialIcon] = Field(default_factory=list)
+    seo_title: str | None = None
+    seo_description: str | None = None
+    theme: PublicBioTheme
+    blocks: list[PublicBioBlock] = Field(default_factory=list)
+    #: The free tier carries the "Made with LinkPulse" footer (BIO_PAGES.md 7).
+    show_badge: bool = True
+
+
+class PublicBlockClick(BaseModel):
+    """The body of one block tap beacon."""
+
+    block_id: int = Field(gt=0)
+
