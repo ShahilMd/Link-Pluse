@@ -58,7 +58,7 @@ erDiagram
 
 | Column | Type | Constraints / notes |
 | --- | --- | --- |
-| `id` | bigint | PK identity |
+| `id` | integer | PK (serial) |
 | `owner_id` | uuid | FK → users, INDEX |
 | `name` | varchar(80) | NOT NULL; UNIQUE(owner_id, name) |
 | `created_at` | timestamptz | server default |
@@ -67,24 +67,24 @@ erDiagram
 
 | Column | Type | Constraints / notes |
 | --- | --- | --- |
-| `id` | bigint | PK identity (existing) |
-| `owner_id` | uuid | FK → users ON DELETE CASCADE, NOT NULL, INDEX (new — anonymous-link migration policy per DECISIONS.md) |
-| `campaign_id` | bigint | FK → campaigns ON DELETE SET NULL, NULL (new) |
-| `title` | varchar(120) | NULL (new) |
+| `id` | integer | PK (serial) (existing) |
+| `owner_id` | uuid | FK → users ON DELETE CASCADE, NULL allowed only for pre-account links, INDEX (anonymous-link migration policy per DECISIONS.md) |
+| `campaign_id` | integer | FK → campaigns ON DELETE SET NULL, NULL = ungrouped |
+| `title` | varchar(120) | NULL |
 | `original_url` | text | NOT NULL (existing) |
 | `short_code` | varchar(12) | **UNIQUE NOT NULL, case-sensitive** (existing). Alias + generated share one namespace |
-| `status` | varchar(16) | NOT NULL default `'active'` — `active / disabled / deleted` (new) |
-| `deep_link_enabled` | boolean | NOT NULL default `true` (new) |
-| `og_title` / `og_description` | varchar(200/300) | NULL (new) |
-| `og_image` | text | NULL (new) |
-| `created_at` / `updated_at` / `deleted_at` | timestamptz | `deleted_at` for soft delete before cascade purge |
+| `status` | varchar(16) | NOT NULL default `'active'`, CHECK `active / disabled / deleted` |
+| `deep_link_enabled` | boolean | NOT NULL default `true` |
+| `og_title` / `og_description` | varchar(200/300) | NULL |
+| `og_image` | text | NULL |
+| `created_at` / `updated_at` / `deleted_at` | timestamptz | `updated_at` has `now()` on update; `deleted_at` for soft delete before cascade purge |
 
 ### `click_events` (extends existing)
 
 | Column | Type | Constraints / notes |
 | --- | --- | --- |
-| `id` | bigint | PK identity (existing) |
-| `short_link_id` | bigint | FK → short_links ON DELETE CASCADE, INDEX (existing) |
+| `id` | integer | PK (serial) (existing) |
+| `short_link_id` | integer | FK → short_links ON DELETE CASCADE, INDEX (existing) |
 | `clicked_at` | timestamptz | NOT NULL server default (existing) |
 | `referrer_host` | varchar(253) | NULL — sanitized hostname only (replaces raw `referrer`) |
 | `device_type` / `os` / `browser` | varchar(24) | NULL (new, parsed) |
@@ -92,9 +92,9 @@ erDiagram
 | `country` | char(2) | NULL (new) |
 | `is_bot` | boolean | NOT NULL default `false` |
 | `deep_link_action` | varchar(24) | NOT NULL default `'none'` |
-| `campaign_id` | bigint | NULL — denormalized snapshot at click time |
+| `campaign_id` | integer | NULL — denormalized snapshot at click time, **no foreign key**: deleting a campaign must not erase recorded history. Recorded for the deferred historical-attribution review (D-06); MVP campaign reports group by **current membership** (FR-07). INDEX `(campaign_id, clicked_at)` |
 
-**Migration note:** existing `referrer` / `user_agent` raw columns are dropped after a sanitize-and-copy step; PRD NFR-01 requires this change. INDEX `(short_link_id, clicked_at)`.
+**Migration note:** existing `referrer` / `user_agent` raw columns are dropped after a sanitize-and-copy step; PRD NFR-01 requires this change. INDEX `(short_link_id, clicked_at)`, plus a plain `(clicked_at)` index for the retention job.
 
 ### `bio_profiles`
 
@@ -164,13 +164,15 @@ Same shape as the adapter registry in DEEP_LINKING_ENGINE.md §3. Add when an ad
 
 | Rev | Change | Existing-data handling |
 | --- | --- | --- |
-| `02_users_auth` | users, sessions, auth_tokens | — |
-| `03_link_ownership` | short_links + owner/title/campaign/status/deep_link/og/updated/deleted cols; campaigns table | Anonymous links policy per DECISIONS.md (archive or claim flow — never silent assignment) |
-| `04_click_events_v2` | parsed analytics columns; drop raw referrer/user_agent | Copy hostname via SQL `regexp` best-effort, else NULL; drop raw cols |
-| `05_bio` | bio_profiles, bio_blocks, bio_page_events | — |
-| `06_tombstones` | code_tombstones | — |
+| `20261025_01_initial_schema` | short_links, click_events (raw referrer/user_agent) | — |
+| `20261123_02_click_events_privacy` | parsed analytics columns; drop raw referrer/user_agent | Copy hostname via SQL `regexp` best-effort, else NULL; drop raw cols |
+| `20261123_03_link_deep_link_fields` | short_links: deep_link_enabled, og_* | — |
+| `20261123_04_accounts_and_ownership` | users table; short_links.owner_id | Anonymous links keep a null owner, never listed or granted |
+| `20261123_05_bio_pages` | bio_profiles, bio_blocks, bio_page_events; citext | — |
+| `20261204_06_campaigns_and_link_lifecycle` | campaigns; short_links campaign/title/status/updated/deleted; click_events.campaign_id; retention indexes | Existing links default to `status='active'` and stay ungrouped |
+| `07_tombstones` (planned) | code_tombstones, written by the 30-day link purge job | — |
 
 Each revision: tested upgrade on a fresh isolated DB + downgrade rehearsal (M1 gate G1).
 
-**Applied so far:** `02`–`05`. Revision `05_bio` creates `bio_profiles`, `bio_blocks` and `bio_page_events` and enables the `citext` extension, because a username is a public address and must be unique regardless of case (`@Shahil` and `@shahil` are one page). The downgrade drops the three tables and leaves the extension in place. Evidence: `tests/test_bio_profile.py` runs against the migrated schema, and the rehearsal (`downgrade 20261123_04` → `upgrade head`) was run on the guarded test database.
+**Applied so far:** `01`–`06`. Revision `20261204_06` was rehearsed `upgrade head` → `downgrade 20261123_05` → `upgrade head` on the guarded test database (`127.0.0.1:5433/linkpulse_test`), and the full suite runs against the migrated schema.
 

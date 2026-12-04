@@ -5,8 +5,10 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Index,
+    Integer,
     Text,
     String,
+    UniqueConstraint,
     Uuid,
     func,
     ForeignKey,
@@ -84,6 +86,40 @@ class User(Base):
     )
 
 
+class Campaign(Base):
+    """A named group of links that one creator owns (FR-07).
+
+    Deleting a campaign ungroups its links; the foreign key on
+    ``short_links.campaign_id`` sets the reference to NULL.
+    """
+
+    __tablename__ = "campaigns"
+
+    __table_args__ = (
+        UniqueConstraint("owner_id", "name", name="uq_campaigns_owner_id_name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(80),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class ShortLink(Base):
     __tablename__ = "short_links"
 
@@ -111,6 +147,34 @@ class ShortLink(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
+    )
+
+    # The campaign this link belongs to right now. NULL = ungrouped.
+    campaign_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("campaigns.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    # A display title for the dashboard; NULL falls back to the host.
+    title: Mapped[str | None] = mapped_column(
+        String(120),
+        nullable=True,
+    )
+
+    # active | disabled | deleted — only an active link serves a
+    # redirect; disabled and deleted answer the generic public 404.
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        server_default="active",
+    )
+
+    # Set when the link is soft deleted, before a later hard purge.
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
     
     # Whether this link may be opened in the destination app.
@@ -141,7 +205,14 @@ class ShortLink(Base):
         nullable= False,
         server_default=func.now()
     )
-    
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
     click_events: Mapped[list["ClickEvents"]] = relationship(
         back_populates="short_link",
         cascade="all, delete-orphan"
@@ -150,6 +221,22 @@ class ShortLink(Base):
     
 class ClickEvents(Base):
         __tablename__ = "click_events"
+
+        __table_args__ = (
+            Index(
+                "ix_click_events_short_link_id_clicked_at",
+                "short_link_id",
+                "clicked_at",
+            ),
+            # Campaign reports read by click-time attribution, and the
+            # retention job purges by age alone.
+            Index(
+                "ix_click_events_campaign_id_clicked_at",
+                "campaign_id",
+                "clicked_at",
+            ),
+            Index("ix_click_events_clicked_at", "clicked_at"),
+        )
         
         id:Mapped[int] = mapped_column(
             primary_key= True
@@ -213,6 +300,14 @@ class ClickEvents(Base):
             String(24),
             nullable=False,
             server_default="none",
+        )
+
+        # The campaign the link belonged to when this tap was recorded.
+        # A plain snapshot with no foreign key: deleting a campaign must
+        # not erase the history already recorded against it.
+        campaign_id: Mapped[int | None] = mapped_column(
+            Integer,
+            nullable=True,
         )
 
         short_link: Mapped["ShortLink"] = relationship(
@@ -385,6 +480,8 @@ class BioPageEvent(Base):
             "bio_profile_id",
             "occurred_at",
         ),
+        # The retention job purges by age alone, without the owner prefix.
+        Index("ix_bio_page_events_occurred_at", "occurred_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
