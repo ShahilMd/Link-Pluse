@@ -3,11 +3,12 @@ import logging
 import secrets
 import string
 import uuid
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import HTTPException, status, APIRouter, Query, Request, Depends, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -29,15 +30,16 @@ from app.deeplink.respond import (
     render_interstitial,
     render_og_metadata,
 )
-from app.models import ShortLink, ClickEvents, User
+from app.models import BioBlock, Campaign, ShortLink, ClickEvents, User
 from app.ratelimit import BEACON_LIMITER
+from app.visitor import client_key, country_from, referrer_host
 from app.schemas import (
     DeepLinkBeacon,
     LinkOut,
     LinkPage,
     MeResponse,
     ShortLinkCreate,
-    ShortLinkResponse,
+    ShortLinkPatch,
     LinkAnalyticResponse
 )
 
@@ -53,6 +55,12 @@ FUNNEL_ACTIONS = (ACTION_INTERSTITIAL_TAP, ACTION_WEB_FALLBACK)
 #: Query parameter a creator or a support flow can use to force the plain
 #: web redirect and break a loop.
 DEEP_LINK_DISABLE_PARAM = "no_dl"
+
+#: The lifecycle states a link can be in (DATABASE_SCHEMA.md section 1).
+LINK_STATUSES = frozenset({"active", "disabled", "deleted"})
+
+#: Headline click counts cover the last 30 days of recorded taps.
+CLICKS_30D_WINDOW = timedelta(days=30)
 
 api_router = APIRouter(
     prefix="/api/v1/links",
@@ -97,6 +105,86 @@ def public_base_url(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
 
+def _require_campaign(db: Session, owner_id: str, campaign_id: int) -> int:
+    """Confirm the campaign exists and belongs to this creator (FR-07).
+
+    A valid id that belongs to someone else is never authorization
+    (ARCHITECTURE 5), so it answers the same 404 as an unknown id.
+    """
+    owned = db.scalar(
+        select(Campaign.id).where(
+            Campaign.id == campaign_id,
+            Campaign.owner_id == uuid.UUID(owner_id),
+        )
+    )
+
+    if owned is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Campaign not found.",
+        )
+
+    return owned
+
+
+def _owned_link_or_404(db: Session, link_id: int, owner_id: str) -> ShortLink:
+    """Fetch one link of the signed in creator or raise the generic 404."""
+    link = db.scalar(
+        select(ShortLink).where(
+            ShortLink.id == link_id,
+            ShortLink.owner_id == uuid.UUID(owner_id),
+        )
+    )
+
+    if not link:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No short url found please type correct url",
+        )
+
+    return link
+
+
+def _editable_link_or_404(db: Session, link_id: int, owner_id: str) -> ShortLink:
+    """Fetch a link this creator may modify.
+
+    A soft-deleted link is gone from the management surface: it cannot be
+    edited, reactivated or deleted a second time.
+    """
+    link = _owned_link_or_404(db, link_id, owner_id)
+
+    if link.status == "deleted":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No short url found please type correct url",
+        )
+
+    return link
+
+
+def _total_clicks_30d(db: Session, link_ids: list[int]) -> dict[int, int]:
+    """Recorded clicks per link for the last 30 days.
+
+    Headline numbers exclude known bots and the interstitial funnel
+    signals, which are not clicks (ANALYTICS_SPEC 2.1).
+    """
+    if not link_ids:
+        return {}
+
+    cutoff = datetime.now(timezone.utc) - CLICKS_30D_WINDOW
+
+    rows = db.execute(
+        select(ClickEvents.short_link_id, func.count())
+        .where(ClickEvents.short_link_id.in_(link_ids))
+        .where(ClickEvents.clicked_at >= cutoff)
+        .where(ClickEvents.is_bot.is_(False))
+        .where(ClickEvents.deep_link_action.notin_(FUNNEL_ACTIONS))
+        .group_by(ClickEvents.short_link_id)
+    ).all()
+
+    return {link_id: count for link_id, count in rows}
+
+
 def _insert_link(
     db: Session,
     original_url: str,
@@ -127,7 +215,7 @@ def _insert_link(
 
 @api_router.post(
     "",
-    response_model=ShortLinkResponse,
+    response_model=LinkOut,
     status_code=status.HTTP_201_CREATED,
 )
 def create_short_link(
@@ -143,6 +231,9 @@ def create_short_link(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Verify your email address before creating links.",
         )
+
+    if payload.campaign_id is not None:
+        _require_campaign(db, current_user.id, payload.campaign_id)
 
     original_url = str(payload.original_url)
     base_url = public_base_url(request)
@@ -171,13 +262,12 @@ def create_short_link(
                 detail="Could not allocate a short code. Please retry.",
             )
 
+    link.title = payload.title
+    link.campaign_id = payload.campaign_id
     link.deep_link_enabled = payload.deep_link_enabled
     link.og_title = payload.og_title
     link.og_description = payload.og_description
     link.og_image = payload.og_image
-
-    short_code = link.short_code
-    link_id = link.id
 
     try:
         db.commit()
@@ -189,16 +279,7 @@ def create_short_link(
             detail="Could not save the link. Please retry.",
         )
 
-    return ShortLinkResponse(
-        id=link_id,
-        original_url=original_url,
-        short_code=short_code,
-        short_url=f"{base_url}/{short_code}",
-        deep_link_enabled=payload.deep_link_enabled,
-        og_title=payload.og_title,
-        og_description=payload.og_description,
-        og_image=payload.og_image,
-    )
+    return _link_out(link, base_url, _total_clicks_30d(db, [link.id]).get(link.id, 0))
 
 
 @api_router.get("", response_model=LinkPage)
@@ -209,9 +290,14 @@ def list_links(
     limit: int = Query(default=25, ge=1, le=100),
     cursor: str | None = Query(default=None),
     link_status: str | None = Query(default=None, alias="status"),
-    search: str | None = Query(default=None, max_length=120),
+    search: str | None = Query(default=None, alias="q", max_length=120),
+    campaign_id: int | None = Query(default=None, ge=1),
 ):
-    """List the links of the signed in creator."""
+    """List the links of the signed in creator.
+
+    Soft-deleted links are hidden unless ``status=deleted`` asks for them,
+    so the management surface never shows a link that is gone.
+    """
     statement = select(ShortLink).where(
         ShortLink.owner_id == uuid.UUID(current_user.id)
     )
@@ -219,8 +305,28 @@ def list_links(
     if cursor:
         statement = statement.where(ShortLink.id > _decode_cursor(cursor))
 
+    if campaign_id is not None:
+        statement = statement.where(ShortLink.campaign_id == campaign_id)
+
+    if link_status is None:
+        statement = statement.where(ShortLink.status != "deleted")
+    else:
+        if link_status not in LINK_STATUSES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="status must be one of: active, disabled, deleted.",
+            )
+        statement = statement.where(ShortLink.status == link_status)
+
     if search:
-        statement = statement.where(ShortLink.original_url.ilike(f"%{search}%"))
+        pattern = f"%{search}%"
+        statement = statement.where(
+            or_(
+                ShortLink.original_url.ilike(pattern),
+                ShortLink.title.ilike(pattern),
+                ShortLink.short_code.ilike(pattern),
+            )
+        )
 
     statement = statement.order_by(ShortLink.id).limit(limit + 1)
 
@@ -230,9 +336,12 @@ def list_links(
     rows = rows[:limit]
 
     base_url = public_base_url(request)
+    totals = _total_clicks_30d(db, [link.id for link in rows])
 
     return LinkPage(
-        items=[_link_out(link, base_url) for link in rows],
+        items=[
+            _link_out(link, base_url, totals.get(link.id, 0)) for link in rows
+        ],
         next_cursor=_encode_cursor(rows[-1].id) if has_more and rows else None,
     )
 
@@ -264,33 +373,31 @@ def get_link(
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Return one link of the signed in creator."""
-    link = db.scalar(
-        select(ShortLink).where(
-            ShortLink.id == link_id,
-            ShortLink.owner_id == uuid.UUID(current_user.id),
-        )
+    link = _owned_link_or_404(db, link_id, current_user.id)
+
+    return _link_out(
+        link,
+        public_base_url(request),
+        _total_clicks_30d(db, [link.id]).get(link.id, 0),
     )
 
-    if not link:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No short url found please type correct url",
-        )
 
-    return _link_out(link, public_base_url(request))
-
-
-def _link_out(link: ShortLink, base_url: str) -> LinkOut:
+def _link_out(link: ShortLink, base_url: str, total_clicks_30d: int) -> LinkOut:
     return LinkOut(
         id=link.id,
         short_code=link.short_code,
         short_url=f"{base_url}/{link.short_code}",
         original_url=link.original_url,
+        title=link.title,
+        campaign_id=link.campaign_id,
+        status=link.status,
         deep_link_enabled=link.deep_link_enabled,
         og_title=link.og_title,
         og_description=link.og_description,
         og_image=link.og_image,
         created_at=link.created_at,
+        updated_at=link.updated_at,
+        total_clicks_30d=total_clicks_30d,
     )
 
 
@@ -308,6 +415,163 @@ def _decode_cursor(cursor: str) -> int:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The cursor is not valid.",
         ) from error
+
+
+@api_router.patch("/{link_id}", response_model=LinkOut)
+def update_short_link(
+    link_id: int,
+    payload: ShortLinkPatch,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Edit one link (FR-05).
+
+    Omitted fields keep their stored value; a nullable field sent as
+    ``null`` clears it. Every destination is re-checked against the
+    smart-link policy (FR-12), and a campaign must belong to the caller.
+    """
+    link = _editable_link_or_404(db, link_id, current_user.id)
+    provided = payload.model_fields_set
+
+    # Resolve the campaign first: an invalid update must leave every
+    # stored field untouched (FR-05).
+    new_campaign_id: int | None = None
+    if "campaign_id" in provided and payload.campaign_id is not None:
+        new_campaign_id = _require_campaign(db, current_user.id, payload.campaign_id)
+
+    if "original_url" in provided:
+        if payload.original_url is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="original_url cannot be cleared.",
+            )
+        link.original_url = str(payload.original_url)
+
+    if "title" in provided:
+        link.title = payload.title
+
+    if "campaign_id" in provided:
+        link.campaign_id = new_campaign_id
+
+    if "deep_link_enabled" in provided:
+        if payload.deep_link_enabled is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="deep_link_enabled cannot be cleared.",
+            )
+        link.deep_link_enabled = payload.deep_link_enabled
+
+    if "og_title" in provided:
+        link.og_title = payload.og_title
+
+    if "og_description" in provided:
+        link.og_description = payload.og_description
+
+    if "og_image" in provided:
+        link.og_image = payload.og_image
+
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to update short link %s", link_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not save the link. Please retry.",
+        )
+
+    return _link_out(
+        link,
+        public_base_url(request),
+        _total_clicks_30d(db, [link.id]).get(link.id, 0),
+    )
+
+
+def _set_link_status(
+    link_id: int,
+    new_status: str,
+    request: Request,
+    db: Session,
+    current_user: AuthenticatedUser,
+) -> LinkOut:
+    """Move one link between the active and disabled states (FR-05)."""
+    link = _editable_link_or_404(db, link_id, current_user.id)
+    link.status = new_status
+
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to change status of short link %s", link_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not save the link. Please retry.",
+        )
+
+    return _link_out(
+        link,
+        public_base_url(request),
+        _total_clicks_30d(db, [link.id]).get(link.id, 0),
+    )
+
+
+@api_router.post("/{link_id}/deactivate", response_model=LinkOut)
+def deactivate_short_link(
+    link_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Disable a link: the public redirect answers the generic 404."""
+    return _set_link_status(link_id, "disabled", request, db, current_user)
+
+
+@api_router.post("/{link_id}/activate", response_model=LinkOut)
+def activate_short_link(
+    link_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Bring a disabled link back into service."""
+    return _set_link_status(link_id, "active", request, db, current_user)
+
+
+@api_router.delete("/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_short_link(
+    link_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Soft delete a link (FR-05).
+
+    The link disappears immediately and its code stops serving; a later
+    purge job hard-deletes it (DATABASE_SCHEMA.md, invariant 3). Bio
+    blocks that referenced it are nulled in the same transaction, so a
+    public page never renders a dead button.
+    """
+    link = _editable_link_or_404(db, link_id, current_user.id)
+    link.status = "deleted"
+    link.deleted_at = datetime.now(timezone.utc)
+
+    db.execute(
+        update(BioBlock)
+        .where(BioBlock.short_link_id == link.id)
+        .values(short_link_id=None)
+    )
+
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to delete short link %s", link_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not delete the link. Please retry.",
+        )
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @api_router.get(
@@ -363,7 +627,7 @@ def record_deep_link_beacon(
     The beacon is a funnel signal, not a click, so it never increases the
     click count a creator sees.
     """
-    if not BEACON_LIMITER.allow(_client_key(request)):
+    if not BEACON_LIMITER.allow(client_key(request)):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many requests. Please slow down.",
@@ -374,7 +638,12 @@ def record_deep_link_beacon(
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     link = db.scalar(
-        select(ShortLink).where(ShortLink.short_code == payload.code)
+        select(ShortLink).where(
+            ShortLink.short_code == payload.code,
+            # A funnel beacon only exists for a link that could have shown
+            # the interstitial, so an inactive link never records one.
+            ShortLink.status == "active",
+        )
     )
 
     if not link:
@@ -390,6 +659,7 @@ def record_deep_link_beacon(
         source_app=client.source_app,
         is_bot=client.is_bot,
         deep_link_action=payload.action,
+        campaign_id=link.campaign_id,
     )
 
     try:
@@ -421,7 +691,11 @@ def redirect_to_original_url(
     statement = select(
         ShortLink
         ).where(
-            ShortLink.short_code == short_code
+            ShortLink.short_code == short_code,
+            # Disabled and deleted links answer the same generic 404 as a
+            # code that never existed, so the public path never discloses
+            # what happened to a link.
+            ShortLink.status == "active",
         )
 
     try:
@@ -558,14 +832,15 @@ def _record_click(
 
     event = ClickEvents(
         short_link_id=link.id,
-        referrer_host=_referrer_host(request.headers.get("referer")),
+        referrer_host=referrer_host(request.headers.get("referer")),
         device_type=client.device_type,
         os=client.os,
         browser=client.browser,
         source_app=client.source_app,
-        country=_country(request),
+        country=country_from(request),
         is_bot=client.is_bot,
         deep_link_action=action,
+        campaign_id=link.campaign_id,
     )
 
     try:
@@ -574,44 +849,3 @@ def _record_click(
     except SQLAlchemyError:
         db.rollback()
         logger.warning("Click event lost for short code %s", link.short_code)
-
-
-def _referrer_host(referer: str | None) -> str | None:
-    """Reduce a referrer header to its hostname only.
-
-    Paths, query strings and credentials are dropped before storage
-    (PRD NFR-01). Invalid referrers are recorded as unknown.
-    """
-    if not referer:
-        return None
-
-    try:
-        host = urlsplit(referer).hostname
-    except ValueError:
-        return None
-
-    return host.lower() if host else None
-
-
-def _country(request: Request) -> str | None:
-    """Read the coarse country from the edge headers.
-
-    The IP address itself is never read or stored (PRD NFR-01).
-    """
-    for header in ("cf-ipcountry", "x-vercel-ip-country", "x-country-code"):
-        value = request.headers.get(header)
-
-        if value and len(value) == 2 and value.isalpha():
-            return value.upper()
-
-    return None
-
-
-def _client_key(request: Request) -> str:
-    """Return the key a rate limit is counted against."""
-    client_host = request.headers.get("x-forwarded-for")
-
-    if client_host:
-        return client_host.split(",")[0].strip()
-
-    return request.client.host if request.client else "unknown"

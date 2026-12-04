@@ -28,7 +28,7 @@ Related: [Deep linking engine](DEEP_LINKING_ENGINE.md), [Bio pages](BIO_PAGES.md
 | `country` | edge/CDN geo header (e.g. `CF-IPCountry`, `X-Vercel-IP-Country`) | ISO-2; **IP itself is never read or stored**; `null` when no header |
 | `is_bot` | UA classify | excluded from headline metrics, visible in "bot traffic" note |
 | `deep_link_action` | redirect pipeline | `none / android_intent / ios_interstitial / interstitial_tap / web_fallback` |
-| `campaign_id` (denormalized) | link at click time | enables campaign reports without joins; NULL ok |
+| `campaign_id` (denormalized) | link at click time | recorded snapshot for the deferred historical-attribution review (D-06); **MVP campaign reports group by the link's current membership** (FR-07), explicitly labeled |
 
 **Funnel actions are not clicks.** `interstitial_tap` and `web_fallback` describe what happened *after* the interstitial was shown. They are stored as events so the deep link funnel can be measured, but they are excluded from the click count a creator sees, otherwise every iOS tap would be counted twice. A click is an event whose action is `none`, `android_intent` or `ios_interstitial`.
 
@@ -76,6 +76,6 @@ Consistency rule (PRD FR-09): under identical filters, total = daily sum = sum o
 
 ## 7. Performance rules
 
-- Indexes: `(short_link_id, clicked_at)`, `(bio_profile_id, occurred_at)`, partial index on `clicked_at` for the retention job.
+- Indexes: `(short_link_id, clicked_at)`, `(bio_profile_id, occurred_at)`, plain `(clicked_at)` / `(occurred_at)` for the retention job (a static partial index cannot use `now()`, so a plain index is used — recorded in DECISIONS.md).
 - All dashboard queries bounded: date range ≤ 92 days, breakdowns top-N with `LIMIT 21`, statement timeout 5s for analytics routes (separate from redirect path budget).
 - If event volume outgrows on-read aggregation (>5M rows/link in retention window — unlikely at launch envelope), the upgrade path is a nightly roll-up table — a recorded future decision, not v2 scope.

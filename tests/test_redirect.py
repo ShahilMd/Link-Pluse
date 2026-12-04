@@ -171,6 +171,7 @@ def test_redirect_still_works_when_analytics_write_fails():
         og_title=None,
         og_description=None,
         og_image=None,
+        campaign_id=None,
     )
 
     class FailingCommitSession:
