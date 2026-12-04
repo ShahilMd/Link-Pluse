@@ -42,6 +42,14 @@ A decision is ready to accept when its options, consequence, affected requiremen
 | D-20 | Accepted target | Funnel events are excluded from the click count | Shahil; before P3 release |
 | D-21 | Accepted target | Platform rules are data, and an adapter is withdrawn by disabling it | Shahil; before P3 release |
 | D-22 | Accepted direction | Better Auth in the web app is the identity provider; FastAPI verifies its JWTs | Shahil; before public launch |
+| D-30 | Accepted direction | Landing-page motion is isolated from the product shell and redirect service | Shahil; before changing landing motion |
+| D-31 | Superseded by D-37 | Auth entry screens use the landing palette without repointing dashboard tokens | Shahil; before changing auth visual identity |
+| D-32 | Accepted direction | Google button always visible; credentials gate only the Better Auth provider | Shahil; before adding GOOGLE_CLIENT_ID/SECRET |
+| D-33 | Accepted direction | Dashboard overview consumes only implemented resource APIs and shadcn primitives | Shahil; before expanding dashboard scope |
+| D-34 | Accepted | Better Auth uses the configured Supabase Postgres project with auth_* table ownership | Shahil; before auth migration |
+| D-35 | Superseded by D-37 | Dashboard uses the product's black-and-green visual system, dark-first | Shahil; before dashboard visual changes |
+| D-36 | Superseded by D-37 | Orange `#F07814` replaces brand-green accents; semantic success stays green | Shahil; before changing brand accent |
+| D-37 | Accepted direction | Slite-inspired warm-paper system; Garnett preferred, coral `#F67748` accent | Shahil; before changing website visual system |
 
 Dates are planning gates from the PRD, not claims that work has been completed.
 
@@ -229,7 +237,7 @@ Dates are planning gates from the PRD, not claims that work has been completed.
 
 **Decision:** Identity is owned by Better Auth, running inside the web application. It holds credentials, sessions, verification and recovery, and issues short lived JWTs signed with an RS256 key pair. The FastAPI service stays a resource API: it fetches the public keys from the auth server's JWKS endpoint, verifies the bearer token, and owns everything else (links, campaigns, pages, analytics). The browser never sends the session cookie to the API; the web application fetches the token server side and forwards it as `Authorization: Bearer`.
 
-**Options considered:** implement auth inside FastAPI; use Better Auth as a separate Node service; use Better Auth inside the web app. **Reasoning:** Better Auth is a reviewed library and building credentials by hand is the wrong trade. A separate Node service would be a third runtime to deploy and monitor, which does not fit the near-zero operating budget. Inside the web app keeps one Node process and one Postgres instance, and the two databases (`linkpulse_auth` and the API database) stay separate. **Tradeoffs:** the API depends on the auth server for sign in, but not for request handling: the key set is cached, so an auth outage does not stop valid redirects and only affects new sign ins. The API fails closed when the auth settings are missing. A local table mirrors the account so foreign keys can point at an owner, which means one extra write on the first request of a session. **Verification evidence:** the end to end run in the P2 milestone: sign up, email verification, sign in, token issue, link creation through the API, owner scoped listing, and a second creator receiving 404 for another creator's link. **Review trigger:** a second API client that needs tokens, a need for social sign on, or a decision to make the API the only backend. **References:** FR-01, FR-02, NFR-02, SECURITY.md §5.
+**Options considered:** implement auth inside FastAPI; use Better Auth as a separate Node service; use Better Auth inside the web app. **Reasoning:** Better Auth is a reviewed library and building credentials by hand is the wrong trade. A separate Node service would be a third runtime to deploy and monitor, which does not fit the near-zero operating budget. Inside the web app keeps one Node process and one Postgres project; auth tables remain logically separated from resource tables by ownership and naming. **Tradeoffs:** the API depends on the auth server for sign in, but not for request handling: the key set is cached, so an auth outage does not stop valid redirects and only affects new sign ins. The API fails closed when the auth settings are missing. A local table mirrors the account so foreign keys can point at an owner, which means one extra write on the first request of a session. **Verification evidence:** the end to end run in the P2 milestone: sign up, email verification, sign in, token issue, link creation through the API, owner scoped listing, and a second creator receiving 404 for another creator's link. **Review trigger:** a second API client that needs tokens, a need for social sign on, or a decision to make the API the only backend. **References:** FR-01, FR-02, NFR-02, SECURITY.md §5, D-34.
 
 ### D-23 — A bio username is a case-insensitive claim decided by the database
 
@@ -265,6 +273,14 @@ Dates are planning gates from the PRD, not claims that work has been completed.
 
 **Tradeoffs:** the free/paid line now lives in code (`PAID_PLANS`, `FREE_PRESET_IDS`) rather than in the billing system, so a plan rename must touch it; `image` and `animated` backgrounds from BIO_PAGES.md §3.1 are **not** accepted in v1 (they need storage and a motion budget) and answer `422` until a later decision. The zod mirror is a module (`web/src/lib/theme-schema.ts`) rather than a `packages/theme-schema` workspace package because the web app has exactly one consumer today; the move is mechanical when a second one appears. **Verification evidence:** `tests/test_bio_themes.py` recomputes the AA ratio for all ten presets, proves the free set is the design's four, covers `403` for a paid preset and for overrides on free, `422` for an unknown preset/token/colour/gradient and for a contrast-breaking override, the stored round trip, and the schema drift guard; `pnpm typecheck` compiles the zod mirror. **Review trigger:** a second client needing the theme shape, a preset edit that fails the AA gate, or a pricing change that moves a preset between tiers. **References:** BIO_PAGES.md §3, DESIGN_PLAN.md §5, API_SPEC.md §6.
 
+### D-27 — Google sign in is a Better Auth social provider, and the API stays a verifier
+
+**Status:** Accepted · **Date:** November 25, 2026
+
+**Decision:** Google sign in is configured as a Better Auth `socialProviders.google` entry in the web app. The browser starts the flow with `authClient.signIn.social({provider: "google"})`, Better Auth performs the authorization-code exchange with PKCE (S256), creates or links the `auth_user`/`auth_account` rows, sets its own session cookie, and issues the same 15 minute RS256 JWT the resource API already verifies. No FastAPI code, table or migration changes: a Google creator becomes an ordinary `auth_user` row, mirrored locally by `_sync_user` on the first API call. The provider is registered only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both present, so a checkout without a Google project still boots. (Button visibility was part of this decision until D-32 superseded it: the button now renders regardless, and only the provider stays credential-gated.)
+
+**Options considered:** a FastAPI-side OAuth flow; a separate auth service; Better Auth's provider (chosen). **Reasoning:** D-22 already made Better Auth the only place a credential exists, and its Google provider is a reviewed implementation of the code exchange, state, PKCE and account linking. Building the flow in FastAPI would put a second token issuer and a second session model in the project, and would make the API hold provider tokens it has no use for. **Tradeoffs:** account linking uses the security-conservative rule — a Google identity attaches to an existing password account only when that account already verified its email (`requireLocalEmailVerified`), otherwise the callback redirects with `account_not_linked` and the creator is told to sign in with the password first. A brand new Google user is created directly, verified, without seeing the verification email, because Google asserts the address; that is the intended meaning of "verified" here. Provider access and refresh tokens are stored by Better Auth in `auth_account` but nothing reads them, so no Google API is called and no Google scope beyond `openid email profile` is requested. The production Google project still needs its OAuth consent screen verified and the deployed callback URI registered. **Verification evidence:** with temporary credentials, `POST /api/auth/sign-in/social` returned an `accounts.google.com` authorization URL carrying `code_challenge_method=S256`, `prompt=select_account`, the `openid email profile` scopes and `redirect_uri=http://localhost:3000/api/auth/callback/google`; the login and sign up pages rendered the button with credentials and omitted it without; `?error=account_not_linked` rendered the mapped sentence; `pnpm typecheck` is clean. **Review trigger:** a second social provider, a need to call a Google API (which would require storing and refreshing tokens deliberately), or a support case where linking to an unverified local account is required. **References:** D-22, SECURITY.md §5, API_SPEC.md §2, FRONTEND_PLAN.md §2.
+
 ## 4. Next decisions in order
 1. Confirm table setup and commit-safe rollback isolation before database API tests; this is the immediate learning step, not a production feature decision.
 2. Review core transaction/failure handling and analytics meaning before expanding link behavior.
@@ -294,3 +310,194 @@ Supersedes / superseded by:
 ```
 
 Record actual evidence links when work is reviewed. Do not mark a control, capacity figure, KPI or price accepted merely because a document contains it.
+
+### D-28 — Public bio page views are counted by a client beacon, not by the SSR read
+
+**Status:** Accepted direction  
+**Date:** November 26, 2026  
+**Owner:** Shahil  
+**Problem and evidence:** `GET /api/v1/public/bio/{username}` is fetched by Next.js SSR with a 60-second edge cache (FRONTEND_PLAN.md §8). If the read itself wrote a `page_view`, cache hits would undercount visitors and cached paints would show fewer views than the creator expects. A request from Next.js also carries Node's `undici` user agent unless explicitly forwarded, which would mark every view as a bot.
+
+**Options considered:**
+1. Make the page fully dynamic (no cache) and forward the visitor's UA and geo headers from Next.js to the API. Rejected: it disables the ISR cache in FRONTEND_PLAN.md and forces every view to pay for an API round-trip that could otherwise have been served from the edge.
+2. Cache the SSR result and count views with a small client beacon after the page paints. Accepted.
+
+**Choice or proposal:** The public endpoint is read-only and cacheable. The `BioBeacon` client component sends `POST /api/v1/public/bio/{username}/page-view` once after mount and delegates `block-click` events from any `[data-lp-block-id]` element. Both endpoints share a per-process `BIO_EVENT_LIMITER`, parse the visitor's UA through the existing `classify_client`, and store only parsed facts plus `is_bot`.
+
+**Reasoning:** This matches the design in ANALYTICS_SPEC.md (bots excluded from headline metrics), keeps the edge cache honest, and uses the same classification path as the redirect pipeline. A page without JavaScript still renders and all links work; it simply does not record a view, which is also the correct treatment for most crawlers.
+
+**Tradeoffs and consequences:** JavaScript-disabled humans are not counted. Ad blockers that block `fetch` may suppress the beacon, but the same-origin CORS setup and use of `keepalive` with a plain `POST` make it robust. The beacon is cross-origin, so the API enables CORS only for `BIO_EVENT_ORIGINS` with `POST` and `Content-Type`, no credentials. The per-process limiter must move to a shared store before multiple replicas.
+
+**Affected PRD requirement IDs / documents:** NFR-01, FR-17; API_SPEC.md §7, BIO_PAGES.md §6, FRONTEND_PLAN.md §8.
+
+**Verification evidence:** Dev-server check of `/@demo_creator`: 200 HTML with blocks; `page_view` row with `device_type=mobile`, `os=ios`, `source_app=instagram`, `country=IN`, `is_bot=false`; `block_click` row with the correct `block_id`; CORS preflight returned `Access-Control-Allow-Origin: http://localhost:3000`. Tests: `tests/test_public_bio.py`.
+
+### D-29 — The canonical bio address is `/@username`, the renderer is `u/[username]`, and middleware joins them
+
+**Status:** Accepted direction  
+**Date:** November 26, 2026  
+**Owner:** Shahil  
+**Problem and evidence:** BIO_PAGES.md §4 wants `/@username` as the canonical address. Next.js App Router cannot use `@` as the first character of a folder name because `@` is the parallel-route prefix.
+
+**Options considered:**
+1. Use `u/[username]` as the public URL and drop `/@`. Rejected: it reintroduces the namespace-confusion problem `@` was chosen to avoid.
+2. Route file at `u/[username]` and a `src/middleware.ts` rewrite that preserves `/@username` in the browser address bar. Accepted.
+3. Route file at `@(username)` or another escaping trick. Rejected: non-obvious, unsupported, and hard to maintain.
+
+**Choice or proposal:** Keep `web/src/app/u/[username]/page.tsx` as the renderer. `web/src/middleware.ts` matches `/@:username`, 301s uppercase names to lowercase, and rewrites the request to `/u/{username}` internally without changing the visible URL.
+
+**Reasoning:** The visitor sees the canonical address, share cards use it, and the implementation stays idiomatic Next.js.
+
+**Tradeoffs and consequences:** A direct visit to `/u/username` is technically reachable; it is not linked anywhere and the `alternates.canonical` meta tag points to `/@username`. A future enhancement can redirect `/u/*` to `/@*` if needed, but that risks a loop if the middleware already rewrote the request.
+
+**Affected PRD requirement IDs / documents:** BIO_PAGES.md §4, FRONTEND_PLAN.md §8, API_SPEC.md §7.
+
+**Verification evidence:** `curl -I http://localhost:3000/@demo_creator` returned `x-middleware-rewrite: /u/demo_creator` and a 200 body; `curl -I http://localhost:3000/@DEMO_CREATOR` returned 301 `location: /u/demo_creator`.
+
+### D-30 — Landing-page motion stays scoped to the marketing surface
+
+**Status:** Superseded by D-37 · **Date:** November 27, 2026
+
+**Decision:** The landing page may use Lenis for wheel-based smooth scrolling and Matter.js for its falling-tag illustration. Its tokens, fonts and motion CSS live under `.lp` in `web/src/app/landing.css`; the effects do not change the dashboard, bio-page theme system or FastAPI redirect/interstitial path. The motion is disabled for `prefers-reduced-motion: reduce`.
+
+**Options considered:** CSS-only scroll and tag motion; Lenis plus Matter.js; moving the effect into a WebGL scene. The selected pair reproduces the reference's scroll feel and collision behavior without introducing a rendering context or coupling it to product surfaces.
+
+**Tradeoffs and consequences:** Two browser dependencies add weight to the web app, and Matter.js is loaded only by the landing funnel. The nav, FAQ, palette and fallback content remain usable without the physics effect. The `@username` field validates a candidate and leads to sign-up; it does not reserve or persist the username because claiming requires an authenticated bio-page flow, which is not implemented in the landing page.
+
+**Affected documents:** FRONTEND_PLAN.md, LANDING_PAGE.md.
+
+**Verification evidence:** `pnpm typecheck` and `pnpm build` pass. Chromium captures at 1440×900 cover the hero, route, steps and FAQ; a 390×844 reduced-motion capture covers the mobile layout. In the connected browser, a valid page name enabled the sign-up action, and the FAQ opened with Enter. Its console had no page errors. The isolated capture runner reports a hydration-attribute mismatch because it injects `style="caret-color:transparent"` into text fields to suppress the screenshot caret; this is a capture-environment limitation, not a mismatch observed in the connected browser. The design-skill gate returned `GATE: ERROR`: its standalone checks could not find Chrome, and the copy check received no rendered page, so the gate did not produce findings.
+
+### D-31 — Auth entry screens share the landing palette
+
+**Status:** Accepted direction · **Date:** November 27, 2026
+
+**Decision:** Sign-in, sign-up and password recovery use the landing page's warm greige ground, raised off-white surface, dark text, green primary action, General Sans display face and Switzer interface face. The styles are scoped under `.lp-auth`; the dashboard's existing light/dark tokens remain unchanged.
+
+**Options considered:** Retain the original dark-purple auth card; repoint global `--primary`/surface tokens; create a scoped auth treatment using the established marketing identity. The scoped treatment was chosen to match the requested brand continuity without changing the dashboard or bio pages.
+
+**Tradeoffs and consequences:** Auth pages stay in the warm light palette even when the operating system prefers dark mode, matching the landing page. The Google mark retains Google's official colors. Sign-in, sign-up, reset, OAuth callbacks and existing notices/errors continue through the same Better Auth client.
+
+**Affected documents:** FRONTEND_PLAN.md, LANDING_PAGE.md.
+
+**Verification evidence:** `pnpm typecheck` and `pnpm build` pass. Chromium screenshots cover sign-up, sign-in and recovery at 1440×900 and 390×844; the connected browser confirms form labels, visible keyboard focus and working cross-links, with no page errors. A complete screen-reader/a11y audit remains outstanding.
+
+### D-32 — The Google button is always offered; credentials gate the provider, not the UI
+
+**Status:** Accepted direction · **Date:** November 30, 2026
+
+**Decision:** Sign-in and sign-up always render the "Continue with Google" button. `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` still decide whether Better Auth registers the social provider (unchanged from D-27); while they are absent, a click shows the sentence "Google sign in is not configured on this deployment yet. Use your password." and issues no request. Password recovery never shows the button.
+
+**Options considered:** Keep hiding the button until credentials exist (D-27's original behavior); always render and let Better Auth's raw provider error surface. Hiding made the screen change shape between deployments and gave no hint that Google sign-in is on the way; a raw provider error would leak an implementation detail to the creator.
+
+**Tradeoffs and consequences:** A deployment without credentials shows a button that cannot complete until the env vars are added — accepted because the credentials are being added next, and the honest inline message follows the product's "admit limits" voice. Server-side provider registration, PKCE, account linking and the API's verifier role are untouched.
+
+**Affected documents:** FRONTEND_PLAN.md §3, SECURITY.md (unchanged — registration stays credential-gated), API_SPEC.md §2 (unchanged).
+
+**Verification evidence:** `pnpm typecheck` and `pnpm build` pass. In the browser, `/login` and `/signup` render the button and `/forgot-password` does not; clicking the button with no credentials renders the sentence above inside the existing `role="alert"` region with no console errors. **Review trigger:** adding the real credentials (then the click must redirect to `accounts.google.com`), or a second social provider.
+
+### D-33 — Dashboard overview is contract-led and primitive-based
+
+**Status:** Accepted direction · **Date:** November 30, 2026
+
+**Decision:** The first dashboard slice uses only currently implemented resource
+API responses: account, links, per-link click totals and optional bio profile.
+The screen composes shadcn source components and does not invent analytics
+overview, campaign, edit or deletion controls whose backend endpoints are not
+implemented.
+
+**Tradeoffs:** The first screen is useful but intentionally narrower than the
+reference dashboard. Analytics breakdowns, bio editing and link lifecycle
+actions remain explicit follow-up work rather than fake UI.
+
+**Affected documents:** `DASHBOARD_IMPLEMENTATION.md`, `FRONTEND_PLAN.md`.
+
+**Verification evidence:** `pnpm typecheck`, `pnpm build`, and REA browser
+capture `ev_ea5e81cb2a453f0b889cea209013055c6981e08a723bc2e6e9cfbcde0efddfc5`.
+The capture confirmed `/dashboard` preserves the auth gate and redirects to
+`/login` when no session is present. Authenticated visual interaction remains
+blocked in this environment because no test session was available.
+
+### D-34 — Better Auth uses the configured Supabase Postgres project
+
+**Status:** Accepted · **Date:** November 30, 2026
+
+**Decision:** The web app's `AUTH_DATABASE_URL` points to the configured
+Supabase Postgres connection, with `sslmode=require`. Better Auth owns only its
+`auth_*` tables; the FastAPI resource tables remain separate by table namespace
+and continue to use the root `DATABASE_URL`. The old local
+`127.0.0.1:5433/linkpulse_auth` fallback is removed so a missing auth database
+configuration fails clearly instead of silently using the test database.
+
+**Reasoning:** The deployment already uses Supabase as its durable database and
+must not depend on a local test container for real authentication. Sharing the
+Postgres project is acceptable because Better Auth and the resource API have
+distinct table ownership and migration paths.
+
+**Operational consequence:** Run Better Auth's migration command with
+`web/.env.local` loaded before using sign-up or sign-in:
+`cd web && pnpm auth:migrate`. Never point that variable at
+`127.0.0.1:5433/linkpulse_test` or run resource Alembic migrations through the
+auth connection.
+
+**Verification evidence:** `web/.env.local` now resolves `AUTH_DATABASE_URL`
+to the Supabase host/database with SSL required, and `auth.ts` has no local
+database fallback. `pnpm typecheck` and `pnpm build` remain required after the
+remote auth migration.
+
+### D-35 — Dashboard follows the black-and-green product theme
+
+**Status:** Superseded by D-37 · **Date:** November 30, 2026
+
+**Decision:** The authenticated dashboard is a dark-first black-and-green
+surface: near-black canvas, green-tinted cards and borders, lime primary
+actions, and green performance bars. The light mode remains green-led with
+soft botanical neutrals. Tokens and polish are scoped under `.lp-dashboard` so
+the landing and auth surfaces are not recolored accidentally.
+
+**Verification evidence:** `pnpm typecheck` and `pnpm build` pass. The
+dashboard shell continues to use the Magic UI animated theme toggler and
+shadcn primitives; authenticated screenshot verification remains pending until
+a test session is available.
+
+### D-36 — Orange is the LinkPulse secondary brand color
+
+**Status:** Superseded by D-37 · **Date:** December 2, 2026
+
+**Decision:** Replace LinkPulse's brand-green accents with `#F07814` across
+the marketing, authentication and dashboard surfaces, including existing
+lime highlights, primary actions and decorative signals. Keep green for
+semantic success and status feedback, and retain creator-selected bio-page
+theme colors. Each surface keeps its own scoped palette and dark/light
+adaptations.
+
+**Reasoning:** A single shared orange secondary color gives the product a
+consistent brand accent without changing the user-configurable bio themes or
+mislabeling success states.
+
+**Affected documents:** `DESIGN_PLAN.md`, `LANDING_PAGE.md`,
+`DASHBOARD_IMPLEMENTATION.md`, `FRONTEND_PLAN.md`.
+
+### D-37 — LinkPulse adopts a warm paper and coral design system
+
+**Status:** Accepted direction · **Date:** December 2, 2026
+
+**Decision:** Use Slite's warm editorial visual language as a reference, not
+its content or assets. LinkPulse uses a `#FCF8F2` paper ground, `#FFFDF9`
+raised surfaces, `#2C2F34` ink and `#F67748` coral brand accent across the
+marketing page, auth screens and dashboard. Keep semantic success colors and
+creator-selected bio-page themes distinct. Use Garnett as the preferred
+typeface with the already licensed local General Sans fallback until Shahil
+provides a licensed Garnett webfont.
+
+**Interaction direction:** restrained, accessible dropdown navigation; pill
+actions; real destination-app marks; concise product UI previews; subtle
+hover/press feedback; no invented customer proof, pricing or analytics.
+
+**Reasoning:** the user's Slite reference combines a warm canvas, charcoal
+typography, coral actions, large display type and product UI previews. These
+roles fit LinkPulse's creator-oriented link and bio-page product while keeping
+its copy, app identity and product claims original and evidence-bounded.
+
+**Affected documents:** `DESIGN_PLAN.md`, `LANDING_PAGE.md`,
+`DASHBOARD_IMPLEMENTATION.md`, `FRONTEND_PLAN.md`.

@@ -19,6 +19,7 @@ Launch scope includes the FastAPI API, PostgreSQL, Next.js dashboard, email veri
 | Link creation now requires a verified token and records an owner | Creation limits and suspension handling are still open |
 | Analytics is owner scoped | Two-account tests prove the isolation; IDs are still not access control |
 | Redirect writes raw referrer and user-agent before returning 302 | Minimize metadata; test event-write failure isolation and loss reporting |
+| Public bio page beacons are sent cross-origin from the web app to the API under `BIO_EVENT_ORIGINS` | Keep the allowlist explicit and scoped to `POST` + `Content-Type`; move the per-process limiter to a shared store before multiple replicas |
 | Unique short-code index exists; collision retry is absent | Keep DB uniqueness and add bounded transaction-safe collision handling |
 | SQLAlchemy and encrypted database connection settings exist | Verify actual deployment credentials, TLS, access rights, and recovery separately |
 | `/health/db` directly uses the application engine | Isolate test paths and return controlled readiness errors without internals |
@@ -71,6 +72,9 @@ Better Auth, running inside the web application, owns passwords, verification, r
 | Password hashing | The auth server, scrypt by default | Library default, never a plaintext or reversible value in this project |
 | Verification and recovery tokens | The auth server, single use, expiring | The API never stores or logs a token |
 | Duplicate registration | The auth server answers the same way for an existing address, so an address cannot be probed | `emailAndPassword.requireEmailVerification` with `autoSignIn` off |
+| Social sign in | Google through Better Auth's provider, authorization code flow with PKCE (S256) and `prompt=select_account`; the callback URI is `${BETTER_AUTH_URL}/api/auth/callback/google` | `web/src/lib/auth.ts`; a live authorization URL was inspected during BIO-adjacent auth work |
+| Social account linking | A Google identity attaches to an existing password account only when that account already verified its email; otherwise the sign in is refused with `account_not_linked` | `accountLinking.requireLocalEmailVerified` set explicitly, not left to a default |
+| Social identity provider credentials | Client id and secret are environment values; no Google token is forwarded to FastAPI, which only ever sees the 15 minute JWT | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` in `web/.env.example`; the provider is absent when either is missing |
 | Session cookie | The web application origin, `Secure`, `HttpOnly`, `SameSite`, `__Host-` prefix in production | The API never receives the session cookie |
 | API authentication | A 15 minute bearer token, verified against the cached key set | `app/auth/tokens.py`, fail closed when the auth settings are missing |
 | Outage behaviour | A key set outage blocks new sign ins, not request handling; a cached key set keeps redirects working | The key set is cached for an hour and refreshed on an unknown key id |

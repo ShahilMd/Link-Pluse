@@ -18,24 +18,26 @@ Related: [Frontend plan](FRONTEND_PLAN.md), [Bio pages](BIO_PAGES.md).
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--bg` | `#FAFAFB` | `#0B0D12` | app background |
-| `--surface` | `#FFFFFF` | `#14171F` | cards |
-| `--border` | `#E7E8EC` | `#262B36` | hairlines |
-| `--text` | `#14171F` | `#F2F4F8` | primary text |
-| `--text-muted` | `#5C6472` | `#9AA3B2` | secondary text |
-| `--primary` | `#6C4DF6` | `#8B73FF` | brand/action (violet pulse) |
-| `--primary-text` | `#FFFFFF` | `#0B0D12` | on primary |
+| `--bg` | `#FCF8F2` | `#2C2F34` | app background |
+| `--surface` | `#FFFDF9` | `#373A40` | cards |
+| `--border` | `#E8D9CB` | `#53565B` | hairlines |
+| `--text` | `#2C2F34` | `#FCF8F2` | primary text |
+| `--text-muted` | `#6E7076` | `#CBC3BA` | secondary text |
+| `--primary` | `#F67748` | `#F67748` | coral brand/action |
+| `--primary-text` | `#2C2F34` | `#2C2F34` | on primary |
 | `--success` | `#149A66` | `#2FC98A` | deep-link success metrics |
 | `--warning` | `#C77414` | `#F0A63C` | fallbacks/limits |
 | `--danger` | `#D33A4B` | `#F26A7A` | destructive |
-| `--accent` | `#00C2C7` | `#22D3D8` | charts secondary (teal) |
+| `--brand-secondary` | `#F67748` | `#F67748` | Brand actions and highlights |
+| `--brand-secondary-strong` | `#AF431C` | `#AF431C` | Focus outline on light surfaces |
+| `--accent` | `#F67748` | `#F67748` | site-wide coral accent |
 
 ### 2.2 Typography
 
 | Role | Family | Notes |
 | --- | --- | --- |
-| Display/brand | **Space Grotesk** | headings, wordmark, hero |
-| UI/body | **Inter** | everything else |
+| Display/brand | **Garnett** | preferred site-wide face; requires a licensed webfont file |
+| UI/body | **Garnett** | local General Sans is the current fallback |
 | Mono | **JetBrains Mono** | short codes, API fields |
 
 Scale: 12 / 14 / 16 / 20 / 28 / 36 / 48, 1.25–1.35 line height. Minimum body 14px.
@@ -49,7 +51,7 @@ Radius scale `4 / 8 / 12 / 999`; spacing on 4px grid; dashboard max content widt
 - Desktop: 240px icon+label sidebar (Overview, Links, Campaigns, Bio Page, Analytics→merged into pages, Settings), top bar with search + copy-short-link quick action + user menu.
 - Mobile: bottom tab bar (Overview, Links, Bio, Settings); primary action is a persistent "+" FAB.
 - Overview leads with **four stat cards**: Taps today, Taps yesterday, 7-day taps, Deep-link success estimate — then "Top links" and "Recent activity".
-- Charts: violet primary series, teal comparison series; every chart paired with a data table toggle.
+- Charts: coral primary series with muted neutral comparisons; every chart is paired with a data table toggle.
 
 ## 4. Interstitial page (redirect path)
 
@@ -87,8 +89,15 @@ Free tier: Paper, Midnight, Mint Fresh, Mono. Contrast: every preset's text-on-b
 
 ## 7. Marketing site
 
-- Hero: product truth in one line — **"Links that open the app. One page for everything."** Live demo: a phone mock showing an Instagram DM tap → YouTube app opens.
-- Sections: the problem (WebView leak diagram), three pillars, theme gallery (10 presets interactive), pricing (Free / ₹199 / ₹499), FAQ, honest-limits block ("Analytics count recorded taps, not unique people").
+- Visual direction: warm paper canvas (`#FCF8F2`), raised paper surfaces
+  (`#FFFDF9`), charcoal ink (`#2C2F34`) and coral actions (`#F67748`),
+  informed by the Slite reference while retaining LinkPulse's own content,
+  logo, routing visuals and UI.
+- Type: Garnett is preferred when a licensed webfont is supplied; until then
+  the site falls back to local General Sans.
+- Sections: creator-focused hero with an app-aware link preview, short-link
+  routing, bio pages, recorded-tap analytics, privacy limits, pricing status
+  and FAQ. Do not invent customer logos, metrics, testimonials or prices.
 - India-first: INR pricing, UPI-friendly future note, creator examples in English + Hinglish-friendly tone.
 
 ## 8. Motion

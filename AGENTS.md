@@ -40,6 +40,7 @@ Owner/developer: **Shahil**. Approach: learning-first, small verified steps, no 
 | `docs/API_SPEC.md` | Endpoint contracts, limits, error format |
 | `docs/FRONTEND_PLAN.md` | Next.js structure, screens, testing |
 | `docs/DESIGN_PLAN.md` | Tokens, themes, brand |
+| `docs/LANDING_PAGE.md` | Marketing landing page, scoped tokens and motion boundary |
 | `docs/IMPLEMENTATION_PLAN_V2.md` | **Task cards with acceptance criteria — work from here** |
 | `docs/ROADMAP.md`, `docs/TESTING.md`, `docs/SECURITY.md`, `docs/DECISIONS.md` | Gates, testing strategy, security controls, open decisions |
 
@@ -61,7 +62,11 @@ Owner/developer: **Shahil**. Approach: learning-first, small verified steps, no 
 - No server-side fetching of user-submitted URLs, ever (FR-12).
 - Raw user-agent strings and IP addresses are **never persisted** — parsed fields only (NFR-01).
 - Never handle a password, a session token or a verification token in the API. It verifies signed tokens and nothing else.
-- The auth database and the API database are separate. A migration must never touch both.
+- Better Auth and the resource API may share the configured Supabase Postgres
+  project when required by deployment, but their tables and migrations remain
+  logically separated (`auth_*` versus resource tables). Never run an auth
+  migration against the guarded test database, and never use an auth migration
+  to alter resource tables.
 - The redirect hot path must stay fast and dependency-light: no new blocking I/O without a recorded decision.
 
 ## 6. Coding standards
@@ -78,12 +83,12 @@ Owner/developer: **Shahil**. Approach: learning-first, small verified steps, no 
 3. Privacy/security invariants in §5 hold.
 4. Docs updated; open questions recorded in `docs/DECISIONS.md`.
 
-## 8. Current state (as of Nov 25, 2026)
+## 8. Current state (as of Nov 27, 2026)
 
-- Implemented: the link engine (trusted origin, destination and alias policies, collision retry, failure contract), the deep link engine (client classification, platform adapters, Android intent, iOS interstitial, crawler metadata, funnel events), accounts and ownership (Better Auth, JWT verification, owner scoped resources), the web application shell with sign up, verification, sign in, recovery and a first dashboard, and the bio-page pillar API (profile claim and read, full block CRUD with reorder, the ten-preset theme engine with plan gating and AA contrast checks, migration `20261123_05`).
-- Test evidence: 297 Python tests against the guarded database, a clean `pnpm typecheck` in the web app, plus an end to end run against the real services.
-- Not started: the public bio page and editor, campaigns, the analytics v2 endpoints, the dashboard design system, QR codes, custom domains.
-- Known gaps: the rate limiter is per process and must move to a shared store before more than one replica; the email transport writes to a local outbox until a provider is chosen; the links that existed before accounts did stay ownerless and are not listed for anyone; the device test matrix for the deep link adapters still needs real phones.
+- Implemented: the link engine (trusted origin, destination and alias policies, collision retry, failure contract), the deep link engine (client classification, platform adapters, Android intent, iOS interstitial, crawler metadata, funnel events), accounts and ownership (Better Auth, JWT verification, owner scoped resources), the web application shell with sign up, verification, sign in, recovery, Google sign-in and a first dashboard, the bio-page pillar API (profile claim and read, full block CRUD with reorder, the ten-preset theme engine with plan gating and AA contrast checks, migration `20261123_05`), the public bio page (`GET /api/v1/public/bio/{username}`, `page-view` and `block-click` beacons, the SSR renderer at `web/src/app/u/[username]/page.tsx`, `BlockRenderer` for all block types, CSS-variable theming, OG/Twitter meta, branded 404, `/@username` middleware rewrite), the reference-inspired marketing landing page with isolated styles and motion (`web/src/app/page.tsx`; username entry begins sign-up but does not reserve a name), and warm branded auth surfaces (`web/src/app/auth.css`) shared by sign-in, sign-up and password recovery.
+- Test evidence: 315 Python tests against the guarded database, clean `pnpm typecheck` and `pnpm build`, plus an end-to-end dev-server check of a 7-block `sunset-pop` page that worked without JS, recorded `page_view` and `block_click` rows, and passed a CORS preflight. Landing and auth pages were visually checked in Chromium at desktop/mobile sizes; the username field, auth route links, keyboard focus ring and FAQ keyboard interaction were exercised.
+- Not started: the bio editor UI, campaigns, the analytics v2 endpoints, the dashboard design system, QR codes, custom domains.
+- Known gaps: the rate limiter is per process and must move to a shared store before more than one replica; the email transport writes to a local outbox until a provider is chosen; the links that existed before accounts did stay ownerless and are not listed for anyone; the device test matrix for the deep link adapters still needs real phones; public page webfonts are not loaded yet (system stacks only).
 
 ### Running it locally
 

@@ -12,18 +12,26 @@ Base: `https://api.linkpulse.example/api/v1` (placeholder until domain decision)
 - **Idempotency:** POSTs accept `Idempotency-Key` header (24h dedupe) on create endpoints.
 - **Owner scoping:** every resource route checks ownership (FR-02); cross-owner access returns 404 (non-disclosing).
 
-## 2. Auth (`/auth`)
+## 2. Auth (`/api/auth/*`, served by the web app)
+
+Identity is not a FastAPI concern (D-22). Better Auth, running inside the Next.js app, owns credentials, sessions, verification, recovery and the JWT the resource API verifies. The paths below are the library's; the browser reaches them through `authClient`, and FastAPI never sees a password, a session cookie or a verification token.
 
 | Method | Path | Body → Response | Notes |
 | --- | --- | --- | --- |
-| POST | `/auth/signup` | `{email, password, display_name?}` → 201 `{message}` | Sends verification email; duplicate email returns the same 201 (non-disclosing, FR-01) |
-| POST | `/auth/verify-email` | `{token}` → 200 / 400 `token_invalid_or_expired` | Single-use |
-| POST | `/auth/resend-verification` | `{email}` → 200 always | Rate-limited |
-| POST | `/auth/login` | `{email, password}` → 200 + session cookie / 401 generic | Login throttling + lockout backoff |
-| POST | `/auth/logout` | → 204 | Revokes session |
-| POST | `/auth/forgot-password` | `{email}` → 200 always | |
-| POST | `/auth/reset-password` | `{token, new_password}` → 200 / 400 | Revokes all sessions |
-| GET | `/auth/me` | → `{id, email, display_name, plan, email_verified}` | 401 when anonymous |
+| POST | `/api/auth/sign-up/email` | `{email, password, name}` → session state + verification email | Non-disclosing for an existing address (FR-01); sign in waits for verification |
+| POST | `/api/auth/sign-in/email` | `{email, password}` → session cookie | Throttled by Better Auth's rate limit |
+| POST | `/api/auth/sign-in/social` | `{provider: "google", callbackURL, errorCallbackURL?}` → `{url, redirect: true}` | Google only. Registered when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; PKCE (S256) and `prompt=select_account` |
+| GET | `/api/auth/callback/google` | provider redirect → session cookie → `callbackURL` | A failure redirects to `errorCallbackURL?error=<code>` (codes mapped in `web/src/lib/auth-errors.ts`) |
+| POST | `/api/auth/sign-out` | → 204 | Revokes the session |
+| POST | `/api/auth/send-verification-email` | `{email, callbackURL}` → 200 always | Rate-limited |
+| GET | `/api/auth/verify-email?token=` | → redirect to `callbackURL` | Single use |
+| POST | `/api/auth/request-password-reset` | `{email, redirectTo}` → 200 always | |
+| POST | `/api/auth/reset-password` | `{token, newPassword}` → 200 | Revokes all sessions |
+| GET | `/api/auth/get-session` | → session + user, or `null` | |
+| GET | `/api/auth/token` | → `{token}` (15 min RS256 JWT) | What the web app forwards to FastAPI |
+| GET | `/api/auth/jwks` | → public key set | FastAPI verifies the bearer token against it |
+
+Social sign-in rules: a Google identity that matches an existing password account is linked only when that account has already verified its email (`accountLinking.requireLocalEmailVerified`), so an unverified sign up cannot be taken over. A new Google user arrives verified, because Google asserts the address. `GET /api/v1/me` on the resource API remains the product profile (plan, verification) for both kinds of account.
 
 ## 3. Smart links (`/links`)
 
@@ -129,9 +137,15 @@ Theme rules (`theme: {preset, overrides}`, BIO_PAGES.md §3):
 | `GET /{short_code}` | FastAPI redirect service | Deep-link pipeline (DEEP_LINKING_ENGINE.md §2): 302 / intent / interstitial / OG-for-bots. Unknown → generic 404 HTML |
 | `HEAD /{short_code}` | FastAPI | 200/404 headers only, never counted |
 | `POST /api/v1/events/beacon` | FastAPI | `{code, action}` → 204; rate-limited; payload allow-list only |
-| `GET /@{username}` | Next.js public app | SSR bio page (BIO_PAGES.md); unknown → branded 404 |
-| `POST /api/v1/public/bio/{username}/block-click` | FastAPI | `{block_id}` → 204 block_click event; rate-limited |
+| `GET /@{username}` | Next.js public app | SSR bio page from `u/[username]` (BIO_PAGES.md); unknown → branded 404; canonical `/@username` via middleware |
+| `GET /api/v1/public/bio/{username}` | FastAPI | Published page + blocks + resolved theme; `Cache-Control: s-maxage=60`; 404 for draft/unknown |
+| `POST /api/v1/public/bio/{username}/page-view` | FastAPI | 204; records one `page_view` event with parsed UA facts; rate-limited; CORS allows only `BIO_EVENT_ORIGINS` |
+| `POST /api/v1/public/bio/{username}/block-click` | FastAPI | `{block_id}` → 204 block_click event; rate-limited; CORS allowlist |
 | `GET /api/v1/bio/themes` | FastAPI | Public preset gallery (10 documents); no token |
+
+### Cross-origin beacons
+
+The bio page renders on the web origin but sends its two beacons directly to the API. The API enables CORS only when `BIO_EVENT_ORIGINS` is set, only for `POST`, only `Content-Type`, and never credentials. Before production, set the origins explicitly and move the per-process rate limiter to a shared store (FR-17).
 
 ## 8. Limits (defaults, tune before launch — FR-17)
 

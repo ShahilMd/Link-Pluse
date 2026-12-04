@@ -54,12 +54,13 @@ web/                      (Next.js app)
 - **Redirect service stays in FastAPI** on the short domain — the interstitial must be <50 KB with zero framework overhead (DEEP_LINKING_ENGINE.md §5). Next.js never touches `/{short_code}`.
 - Public bio page `u/[username]` fetches from `GET /api/v1/public/bio/{username}` at request time (SSR) with ISR caching; cache is revalidated on editor save via a webhook/route call.
 
-## 3. Auth flow (cookie-based, per API_SPEC §2)
+## 3. Auth flow (Better Auth in the web app, per API_SPEC §2 and D-22/D-27)
 
-1. Login/signup forms POST through a same-origin BFF route (sets `__Host-` cookie, avoids CORS).
+1. The forms call `authClient` (`signIn.email`, `signUp.email`, `signIn.social({provider: "google"})`). Better Auth sets its own `__Host-`-prefixed session cookie on this origin, so there is no CORS hop and no password-carrying BFF route.
 2. `middleware.ts` guards `(dashboard)`: no session cookie → `/login?next=…`.
-3. Server components fetch `/auth/me` for user context; client components use a `useUser()` hook backed by TanStack Query.
-4. Session-expiry: any 401 from the API → toast + redirect to login with return path. Empty/expired-token flows have dedicated screens with resend actions.
+3. Server components read the session with `auth.api.getSession` and call the API with the JWT from `auth.api.getToken` (`lib/api.ts`).
+4. The Google button is always rendered on sign in and sign up (D-32). `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (`lib/auth-config.ts`) decide whether Better Auth registers the provider; without them a click shows "Google sign in is not configured on this deployment yet. Use your password." A failed callback returns to the page that started it with `?error=<code>`, mapped to a sentence in `lib/auth-errors.ts`.
+5. Session-expiry: any 401 from the API → toast + redirect to login with return path. Empty/expired-token flows have dedicated screens with resend actions.
 
 ## 4. Key screens & states
 
@@ -82,6 +83,9 @@ Every screen ships with: loading skeleton, empty state, error state, and (dashbo
 - Components: Button, Input, Select, Dialog, Sheet, Tabs, Table, Card, Badge, Tooltip, Toast, Skeleton, EmptyState, StatCard, Chart primitives, BlockRenderer (per bio block type), ThemePicker, ColorField (with contrast validator).
 - Dark mode: dashboard supports system/light/dark. Public bio pages ignore it — the creator's theme is the source of truth.
 - Motion: 150–200 ms ease-out transitions only; `prefers-reduced-motion` respected everywhere.
+- Auth pages (`/login`, `/signup`, `/forgot-password`) use the shared warm-paper and charcoal palette, coral primary action and Garnett-first font stack via scoped `.lp-auth` styling; the dashboard keeps its own layout and dark-mode mapping.
+- Dashboard first slice: `web/src/app/dashboard/page.tsx` server-loads `/me`, `/links`, per-link analytics and optional `/bio/profile`; `DashboardShell` composes shadcn primitives for overview cards, links, bio status, empty/error states and smart-link creation. Detailed scope and deferred API work live in `DASHBOARD_IMPLEMENTATION.md`.
+- Marketing landing-page motion is a scoped exception: `.lp` styles, Lenis wheel scrolling and a lazy-loaded Matter.js tag illustration, all isolated from dashboard/bio tokens and disabled or reduced for `prefers-reduced-motion` (D-30).
 
 ## 6. Data-fetching patterns
 
@@ -99,10 +103,11 @@ Every screen ships with: loading skeleton, empty state, error state, and (dashbo
 
 ## 8. Public bio page rendering contract
 
-1. SSR fetch profile + blocks; unpublished/unknown → branded 404.
-2. Render BlockRenderer per block with theme CSS variables; no client JS needed except video facades and the block-click beacon (`navigator.sendBeacon` on tap, fallback fetch).
-3. OG/Twitter meta from profile; `og:image` default card.
-4. Performance: LCP < 2.5 s mid-tier Android/4G; ≤300 KB excluding avatar; fonts via `next/font` with fallbacks.
+1. SSR fetch profile + blocks from `GET /api/v1/public/bio/{username}` at `web/src/app/u/[username]/page.tsx`; cache `revalidate=60`; unknown/unpublished → branded 404.
+2. Render `BlockRenderer` per block with theme CSS variables; no client JS needed except video facades and the analytics beacon (one delegated click listener + a `page-view` fetch on mount).
+3. OG/Twitter meta from profile; `og:image` is post-launch.
+4. The canonical path is `/@{username}`; middleware rewrites it to `/u/{username}` and lowercases names with a 301.
+5. Performance: LCP < 2.5 s mid-tier Android/4G; ≤300 KB excluding avatar; fonts via `next/font` with fallbacks (currently system stacks; webfont loading deferred to the editor/polish pass).
 
 ## 9. Frontend testing
 
@@ -113,3 +118,14 @@ Every screen ships with: loading skeleton, empty state, error state, and (dashbo
 ## 10. Build order (maps to IMPLEMENTATION_PLAN_V2.md)
 
 P4 starts only after M3 API contracts pass: (1) app skeleton + auth screens, (2) links CRUD + overview, (3) analytics screens, (4) bio editor + public page, (5) settings + polish, (6) Playwright journeys + accessibility gate.
+
+## 11. Marketing landing page
+
+The public `/` page is a thin composition in `web/src/app/page.tsx`; each
+section and preview is a component under `web/src/components/landing/`, and
+page styles are split by role under `web/src/app/styles/landing/` (imported by
+`index.css`). Its dashboard/route panels are illustrative and do
+not display invented analytics. The page-name field routes to sign-up but does
+not reserve a name; authenticated claiming belongs to the bio editor flow.
+Visual tokens, motion scope and the current verification boundary are in
+[LANDING_PAGE.md](LANDING_PAGE.md).
