@@ -23,7 +23,7 @@ from app.themes import (
 )
 
 SCHEMA_PATH = (
-    Path(__file__).resolve().parents[1] / "web/src/lib/theme.schema.json"
+    Path(__file__).resolve().parents[1] / "schemas/bio-theme.schema.json"
 )
 
 #: DESIGN_PLAN.md section 5, in gallery order.
@@ -400,7 +400,7 @@ def test_the_committed_json_schema_is_not_stale():
     committed = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
     assert committed == theme_json_schema(), (
-        "web/src/lib/theme.schema.json is stale; run `uv run poe theme-schema`"
+        "schemas/bio-theme.schema.json is stale; run `uv run poe theme-schema`"
     )
 
 

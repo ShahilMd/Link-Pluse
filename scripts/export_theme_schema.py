@@ -1,4 +1,4 @@
-"""Write the bio theme JSON Schema to the web app.
+"""Export the shared Bio theme JSON Schema.
 
 ``app/themes.py`` is the single definition of a theme. The web editor
 validates against the same document, so the schema is exported rather than
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from app.themes import theme_json_schema
 
-TARGET = Path("web/src/lib/theme.schema.json")
+TARGET = Path(__file__).resolve().parents[1] / "schemas/bio-theme.schema.json"
 
 
 def main() -> None:
