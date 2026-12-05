@@ -48,3 +48,13 @@ Start with [AGENTS.md](AGENTS.md) (build rules), then:
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) · [docs/API_SPEC.md](docs/API_SPEC.md) | System design |
 | [docs/FRONTEND_PLAN.md](docs/FRONTEND_PLAN.md) · [docs/DESIGN_PLAN.md](docs/DESIGN_PLAN.md) | Web app & brand |
 | [web/src/lib/auth.ts](web/src/lib/auth.ts) | Better Auth configuration (the identity provider) |
+
+## Current backend implementation status
+
+See [BACKEND_STATUS.md](BACKEND_STATUS.md) for the dashboard/API coverage,
+the AN-02a per-link, AN-02b account-wide, AN-02c campaign and AN-02d bio analytics
+contracts, test evidence, the pending PostgreSQL verification gate and remaining slices.
+
+For the current React/Vite frontend integration, including the required server-side
+resource bridge, actual endpoints, TypeScript contracts and UI mapping, see
+[FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md).
