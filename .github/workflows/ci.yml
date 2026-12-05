@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+    branches: [main, development]
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: linkpulse_test
+          POSTGRES_PASSWORD: linkpulse_test_pass
+          POSTGRES_DB: linkpulse_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U linkpulse_test -d linkpulse_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # The suite is pinned to the guarded test instance on 127.0.0.1:5433.
+      # conftest.py refuses to start against any other target.
+      TEST_DATABASE_URL: postgresql+psycopg://linkpulse_test:linkpulse_test_pass@127.0.0.1:5433/linkpulse_test
+      DATABASE_URL: postgresql+psycopg://linkpulse_test:linkpulse_test_pass@127.0.0.1:5433/linkpulse_test
+      PUBLIC_BASE_URL: https://links.test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run tests
+        run: uv run pytest -q
+
+      - name: Verify the migration chain rolls back and reapplies
+        env:
+          ALEMBIC_DATABASE_URL: postgresql+psycopg://linkpulse_test:linkpulse_test_pass@127.0.0.1:5433/linkpulse_test
+        run: |
+          uv run alembic downgrade base
+          uv run alembic upgrade head

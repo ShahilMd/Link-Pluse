@@ -1,0 +1,28 @@
+flowchart TD
+  V["Anonymous visitor"] --> EDGE["HTTPS ingress: trusted host and proxy policy"]
+  UI["Next.js creator dashboard - planned"] --> EDGE
+  EDGE --> API["Stateless FastAPI instances: one modular codebase"]
+  API --> AUTH["Identity: verify, authenticate and revoke sessions"]
+  API --> LINK["Link management: owner checks, URL policy and quotas"]
+  API --> REDIR["Redirect path: bounded lookup, status and event attempt"]
+  API --> REPORT["Campaign/report queries: owner scope and strict bounds"]
+  API --> FEED["Feedback/support intake: safe creator context"]
+  AUTH --> DB[("PostgreSQL: durable shared state")]
+  LINK --> DB
+  REDIR --> DB
+  REPORT --> DB
+  FEED --> DB
+  AUTH --> EMAIL["Transactional email provider - choice open"]
+  API --> LIMIT["Shared rate-limit and quota enforcement - design open"]
+  LIMIT --> DB
+  JOB["Bounded retention/deletion job - scheduler open"] --> DB
+  MIG["Reviewed Alembic release migration"] --> DB
+  DB --> BACKUP["Restricted backups and isolated restore drill"]
+  API --> OBS["Redacted metrics and logs: latency, errors, event loss"]
+  DB --> OBS
+  OBS --> OPS["Operator: alerts, abuse, incident and capacity response"]
+  OPS -. safe suspension .-> LINK
+  OPS -. admission controls .-> LIMIT
+  DB -. replay deletion records after restore .-> BACKUP
+  classDef planned fill:#eaf2ff,stroke:#2563eb,color:#14213d
+  class UI,EDGE,API,AUTH,LINK,REDIR,REPORT,FEED,EMAIL,LIMIT,JOB,MIG,BACKUP,OBS,OPS planned
