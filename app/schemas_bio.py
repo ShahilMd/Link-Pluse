@@ -7,7 +7,9 @@ string can reach another person's browser (BIO_PAGES.md, FR-12).
 
 from __future__ import annotations
 
+import json
 import re
+from hashlib import sha256
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, get_args
@@ -16,6 +18,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
     ValidationInfo,
 )
@@ -185,6 +188,13 @@ class BioProfileOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     blocks: list[BioBlockOut] = Field(default_factory=list)
+
+
+    @computed_field
+    @property
+    def version(self) -> str:
+        data = self.model_dump(mode="json", exclude={"version"})
+        return sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
 class UsernameAvailability(BaseModel):
@@ -435,6 +445,16 @@ class BioBlockCreate(BaseModel):
     short_link_id: int | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
     is_visible: bool = True
+
+
+class BioDocumentBlock(BioBlockCreate):
+    id: int | None = Field(default=None, gt=0, le=2147483647)
+
+
+class BioDocumentSave(BaseModel):
+    version: str | None = Field(pattern=r"^[a-f0-9]{64}$")
+    profile: BioProfileUpdate
+    blocks: list[BioDocumentBlock] | None = Field(default=None, max_length=MAX_BLOCKS)
 
 
 class BioBlockUpdate(BaseModel):
