@@ -95,7 +95,11 @@ def _public_blocks(
         links = {
             link.id: link
             for link in db.scalars(
-                select(ShortLink).where(ShortLink.id.in_(referenced))
+                select(ShortLink).where(
+                    ShortLink.id.in_(referenced),
+                    ShortLink.owner_id == profile.owner_id,
+                    ShortLink.status == "active",
+                )
             )
         }
 
@@ -108,9 +112,7 @@ def _public_blocks(
         if block.type == "smart_link_ref":
             link = links.get(block.short_link_id) if block.short_link_id else None
 
-            # The foreign key is set to null when its link is deleted and a
-            # database trigger hides the block, so a missing link here is a
-            # defensive skip rather than the normal path.
+            # Only active links can serve a public redirect.
             if link is None:
                 continue
 

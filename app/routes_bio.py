@@ -10,22 +10,28 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.analytics import report_range
+from app.bio_analytics import bio_report
 from app.auth.deps import get_current_user
 from app.auth.tokens import AuthenticatedUser
 from app.database import get_db
 from app.models import BioBlock, BioProfile, ShortLink, User
+from app.schemas import BioAnalyticsOut
 from app.schemas_bio import (
     MAX_BLOCKS,
     BioBlockCreate,
     BioBlockOut,
     BioBlockReorder,
     BioBlockUpdate,
+    BioDocumentBlock,
+    BioDocumentSave,
     BioProfileOut,
     BioProfileUpdate,
     InvalidBlock,
@@ -232,14 +238,17 @@ def _lock_profile(db: Session, profile_id: int) -> None:
     )
 
 
-def _page_blocks(db: Session, profile_id: int) -> list[BioBlock]:
-    return list(
-        db.scalars(
-            select(BioBlock)
-            .where(BioBlock.profile_id == profile_id)
-            .order_by(BioBlock.sort_order, BioBlock.id)
-        ).all()
+def _page_blocks(
+    db: Session, profile_id: int, *, for_update: bool = False,
+) -> list[BioBlock]:
+    statement = (
+        select(BioBlock)
+        .where(BioBlock.profile_id == profile_id)
+        .order_by(BioBlock.sort_order, BioBlock.id)
     )
+    if for_update:
+        statement = statement.with_for_update()
+    return list(db.scalars(statement))
 
 
 def _compact(db: Session, profile_id: int) -> None:
@@ -276,7 +285,7 @@ def _resolve_short_link(
     owner_id: uuid.UUID,
     short_link_id: int,
 ) -> int:
-    """Return a smart link id that belongs to the caller, or 404.
+    """Return an owned, non-deleted smart link ID, or 404.
 
     A valid id is not authorization: another creator's link is reported as
     missing, exactly like a link that does not exist (FR-02).
@@ -285,6 +294,7 @@ def _resolve_short_link(
         select(ShortLink.id).where(
             ShortLink.id == short_link_id,
             ShortLink.owner_id == owner_id,
+            ShortLink.status != "deleted",
         )
     )
 
@@ -451,6 +461,7 @@ def update_block(
 ):
     """Change one block, validating the state it will end up in."""
     profile = _require_profile(db, _owner_id(current_user))
+    _lock_profile(db, profile.id)
     block = _own_block(db, profile.id, block_id)
 
     provided = payload.model_fields_set
@@ -620,15 +631,37 @@ def read_profile(
             detail=PROFILE_NOT_FOUND_MESSAGE,
         )
 
-    blocks = list(
-        db.scalars(
-            select(BioBlock)
-            .where(BioBlock.profile_id == profile.id)
-            .order_by(BioBlock.sort_order, BioBlock.id)
-        ).all()
-    )
+    return _profile_out(profile, _page_blocks(db, profile.id))
 
-    return _profile_out(profile, blocks)
+
+def _write_profile(
+    db: Session, profile: BioProfile | None, payload: BioProfileUpdate,
+    user: AuthenticatedUser,
+) -> BioProfile:
+    if (profile is None or payload.status == "published") and not user.email_verified:
+        raise HTTPException(status_code=403, detail=UNVERIFIED_MESSAGE)
+
+    plan = _plan_for(db, _owner_id(user))
+    if profile is None:
+        if payload.username is None:
+            raise HTTPException(status_code=422, detail=USERNAME_REQUIRED_MESSAGE)
+        profile = BioProfile(owner_id=_owner_id(user), username=payload.username)
+        db.add(profile)
+    elif payload.username is not None:
+        profile.username = payload.username
+
+    _apply_changes(profile, payload, plan)
+    _flush_or_conflict(db)
+    return profile
+
+
+def _profile_for_write(db: Session, user: AuthenticatedUser) -> BioProfile | None:
+    owner_id = _owner_id(user)
+    # Lock the owner too so first saves serialize before a profile exists.
+    db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    return db.scalar(
+        select(BioProfile).where(BioProfile.owner_id == owner_id).with_for_update()
+    )
 
 
 @bio_router.put("/profile", response_model=BioProfileOut)
@@ -637,82 +670,121 @@ def upsert_profile(
     response: Response,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
-):
-    """Create the page on the first call, then update it in place."""
-    owner_id = _owner_id(current_user)
-    plan = _plan_for(db, owner_id)
-    profile = _load_profile(db, owner_id)
+) -> BioProfileOut:
+    return _save_page(db, current_user, response, payload)
 
-    if profile is None:
-        if not current_user.email_verified:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=UNVERIFIED_MESSAGE,
-            )
 
-        if payload.username is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=USERNAME_REQUIRED_MESSAGE,
-            )
+def _replace_blocks(
+    db: Session, profile: BioProfile, current: list[BioBlock],
+    desired: list[BioDocumentBlock],
+) -> list[BioBlock]:
+    existing = {block.id: block for block in current}
+    retained_ids = [block.id for block in desired if block.id is not None]
+    if len(set(retained_ids)) != len(retained_ids):
+        raise HTTPException(status_code=422, detail="Block IDs must be unique.")
+    if set(retained_ids) - existing.keys():
+        raise HTTPException(status_code=404, detail=BLOCK_NOT_FOUND_MESSAGE)
+    if sum(block.type == "social_icons" for block in desired) > 1:
+        raise HTTPException(status_code=409, detail=SOCIAL_ROW_CONFLICT_MESSAGE)
 
-        profile = BioProfile(owner_id=owner_id, username=payload.username)
-        _apply_changes(profile, payload, plan)
-        db.add(profile)
+    social_id = next((block.id for block in desired if block.type == "social_icons"), None)
+    for block in current:
+        if block.id not in retained_ids:
+            db.delete(block)
+        elif block.type == "social_icons" and block.id != social_id:
+            # Release the partial unique index before creating the new social row.
+            block.type = "divider"
+    _flush_block(db)
 
-        _flush_or_conflict(db)
-
-        try:
-            db.commit()
-        except SQLAlchemyError:
-            db.rollback()
-            logger.exception("Failed to create the bio page")
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Could not save your page. Please retry.",
-            )
-
-        db.refresh(profile)
-        response.status_code = status.HTTP_201_CREATED
-
-        return _profile_out(profile, [])
-
-    if payload.status == "published" and not current_user.email_verified:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=UNVERIFIED_MESSAGE,
+    result = []
+    for position, item in enumerate(desired):
+        block = existing.get(item.id) if item.id is not None else None
+        detached = (
+            block is not None and block.type == item.type == "smart_link_ref"
+            and block.short_link_id is None and item.short_link_id is None
+            and not block.is_visible and not item.is_visible
         )
+        if not detached:
+            fields = _validate_or_422(
+                type=item.type, title=item.title, url=item.url,
+                short_link_id=item.short_link_id, payload=item.payload,
+            )
+            if fields.short_link_id is not None:
+                _resolve_short_link(db, profile.owner_id, fields.short_link_id)
+            if block is None:
+                block = BioBlock(profile_id=profile.id)
+                db.add(block)
+            _store_block(block, fields)
+        block.sort_order = position
+        block.is_visible = item.is_visible
+        result.append(block)
+    _flush_block(db)
+    return result
 
-    if payload.username is not None and payload.username != str(profile.username):
-        previous_username = profile.username
-        profile.username = payload.username
 
-        try:
-            _flush_or_conflict(db)
-        except HTTPException:
-            profile.username = previous_username
-            raise
-
-    _apply_changes(profile, payload, plan)
-
+def _save_page(
+    db: Session, user: AuthenticatedUser, response: Response,
+    profile_update: BioProfileUpdate, document: BioDocumentSave | None = None,
+) -> BioProfileOut:
     try:
+        profile = _profile_for_write(db, user)
+        creating = profile is None
+        blocks = _page_blocks(db, profile.id, for_update=True) if profile else []
+        if document is not None:
+            version = _profile_out(profile, blocks).version if profile else None
+            if document.version != version:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Your bio page changed elsewhere. Reload the saved version before continuing.",
+                )
+
+        profile = _write_profile(db, profile, profile_update, user)
+        if document is not None and document.blocks is not None:
+            blocks = _replace_blocks(db, profile, blocks, document.blocks)
+        result = _profile_out(profile, blocks)
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError as error:
+        db.rollback()
+        logger.exception("Failed to save the bio page")
+        raise HTTPException(
+            status_code=503, detail="Could not save your page. Please retry.",
+        ) from error
+
+    if creating:
+        response.status_code = status.HTTP_201_CREATED
+    return result
+
+
+@bio_router.put("/document", response_model=BioProfileOut)
+def save_document(
+    payload: BioDocumentSave,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> BioProfileOut:
+    return _save_page(db, current_user, response, payload.profile, payload)
+
+
+@bio_router.get("/analytics", response_model=BioAnalyticsOut)
+def get_bio_analytics(
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> BioAnalyticsOut:
+    """Recorded page engagement for the authenticated account's own profile."""
+    dates = report_range(from_date, to_date)
+    try:
+        db.execute(text("SET LOCAL statement_timeout = '5s'"))
+        return bio_report(db, _owner_id(current_user), dates, include_bots)
     except SQLAlchemyError:
         db.rollback()
-        logger.exception("Failed to update the bio page")
+        logger.exception("Failed to load bio analytics")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Could not save your page. Please retry.",
+            detail="Could not load analytics. Please retry.",
         )
-
-    db.refresh(profile)
-
-    blocks = list(
-        db.scalars(
-            select(BioBlock)
-            .where(BioBlock.profile_id == profile.id)
-            .order_by(BioBlock.sort_order, BioBlock.id)
-        ).all()
-    )
-
-    return _profile_out(profile, blocks)

@@ -9,6 +9,7 @@ venv/
 env/
 ENV/
 
+.github/skills
 # Python bytecode and caches
 __pycache__/
 *.py[cod]
@@ -52,16 +53,15 @@ Thumbs.db
 
 .vscode
 .agents
-.github
 .codex
 .taste-skill
 .impeccable
 .opencode
-.github
+/.github/*
+!/.github/workflows/
 # docs/ is intentionally tracked: PRD, architecture, and the agent task plan
 # are the product's source of truth and must be versioned with the code.
 
-docs
 # Web application
 web/node_modules/
 web/.next/

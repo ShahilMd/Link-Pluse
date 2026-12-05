@@ -150,3 +150,59 @@ def test_an_unverified_account_cannot_write_campaigns(client_factory):
 
     assert response.status_code == 403, response.text
     assert unverified.get("/api/v1/campaigns").json() == []
+
+
+def _create_link(client):
+    result = client.post("/api/v1/links", json={"original_url": "https://example.com"})
+    assert result.status_code == 201, result.text
+    return result.json()["id"]
+
+
+def _link_campaign(client, id_):
+    return client.get(f"/api/v1/links/{id_}").json()["campaign_id"]
+
+
+def test_campaign_create_and_bulk_update_membership(client):
+    first, second = _create_link(client), _create_link(client)
+    created = client.post("/api/v1/campaigns", json={
+        "name": "With links", "add_link_ids": [first],
+    })
+    assert created.status_code == 201, created.text
+    campaign_id = created.json()["id"]
+    assert _link_campaign(client, first) == campaign_id
+
+    updated = client.patch(f"/api/v1/campaigns/{campaign_id}", json={
+        "name": "Changed", "add_link_ids": [second], "remove_link_ids": [first],
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["name"] == "Changed"
+    assert _link_campaign(client, first) is None
+    assert _link_campaign(client, second) == campaign_id
+
+
+def test_foreign_membership_rolls_back_campaign_creation_and_rename(client_factory):
+    owner = client_factory(user_id="campaign-owner", email="campaign-owner@links.test")
+    foreign = client_factory(user_id="campaign-foreign", email="campaign-foreign@links.test")
+    own_id, foreign_id = _create_link(owner), _create_link(foreign)
+    invalid = {"name": "Invalid", "add_link_ids": [own_id, foreign_id]}
+    created = owner.post("/api/v1/campaigns", json=invalid)
+    assert created.status_code == 404, created.text
+    assert owner.get("/api/v1/campaigns").json() == []
+
+    campaign = _create(owner, "Original")
+    changed = owner.patch(f"/api/v1/campaigns/{campaign['id']}", json=invalid)
+    assert changed.status_code == 404, changed.text
+    assert owner.get("/api/v1/campaigns").json() == [campaign]
+    assert _link_campaign(owner, own_id) is None
+    assert _link_campaign(foreign, foreign_id) is None
+
+
+def test_stale_campaign_removal_rolls_back_name_and_additions(client):
+    first, second = _create_link(client), _create_link(client)
+    campaign = _create(client, "Original")
+    changed = client.patch(f"/api/v1/campaigns/{campaign['id']}", json={
+        "name": "Changed", "add_link_ids": [first], "remove_link_ids": [second],
+    })
+    assert changed.status_code == 409, changed.text
+    assert client.get("/api/v1/campaigns").json() == [campaign]
+    assert _link_campaign(client, first) is None

@@ -5,10 +5,17 @@ Covers FR-05 (manage links) and the assignment half of FR-07. Campaign
 """
 
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
-from sqlalchemy import func, insert, select
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
-from app.models import Campaign, ClickEvents, User
+from app.auth.tokens import AuthenticatedUser
+from app.models import Campaign, ClickEvents, ShortLink, User
+from app.routes import _editable_link_or_404, delete_short_link
 
 
 def _create(client, **body):
@@ -245,6 +252,74 @@ def test_delete_hides_the_link_nulls_bio_blocks_and_stays_readable(client):
     assert (
         client.post(f"/api/v1/links/{created['id']}/activate").status_code == 404
     )
+
+
+    assert client.post(
+        "/api/v1/bio/blocks",
+        json={"type": "smart_link_ref", "short_link_id": created["id"]},
+    ).status_code == 404
+
+
+def test_public_bio_hides_disabled_link_until_reactivated(client):
+    claimed = client.put(
+        "/api/v1/bio/profile", json={"username": "link_state", "status": "published"}
+    )
+    assert claimed.status_code == 201, claimed.text
+    link = _create(client)
+    block = client.post(
+        "/api/v1/bio/blocks",
+        json={"type": "smart_link_ref", "short_link_id": link["id"]},
+    )
+    assert block.status_code == 201, block.text
+
+    def public_block_ids():
+        page = client.get("/api/v1/public/bio/link_state")
+        assert page.status_code == 200, page.text
+        return [item["id"] for item in page.json()["blocks"]]
+
+    assert public_block_ids() == [block.json()["id"]]
+    assert client.post(f"/api/v1/links/{link['id']}/deactivate").status_code == 200
+    assert public_block_ids() == []
+    assert client.post(f"/api/v1/links/{link['id']}/activate").status_code == 200
+    assert public_block_ids() == [block.json()["id"]]
+
+
+def test_link_writers_wait_for_delete_and_recheck_status(test_engine):
+    owner_id = uuid4()
+    owner = AuthenticatedUser(
+        id=str(owner_id), email="lifecycle-race@links.test", email_verified=True,
+    )
+    with test_engine.begin() as connection:
+        connection.execute(insert(User).values(
+            id=owner_id, auth_user_id=str(owner_id), email=owner.email,
+        ))
+        link_id = connection.scalar(
+            insert(ShortLink).values(
+                owner_id=owner_id, original_url="https://example.com",
+                short_code="liferace", status="disabled",
+            ).returning(ShortLink.id)
+        )
+
+    try:
+        with (
+            test_engine.begin() as transaction,
+            Session(transaction, join_transaction_mode="create_savepoint") as deleting,
+            Session(test_engine) as activating,
+        ):
+            assert delete_short_link(link_id, deleting, owner).status_code == 204
+            activating.execute(text("SET LOCAL lock_timeout = '100ms'"))
+            with pytest.raises(OperationalError) as error:
+                _editable_link_or_404(activating, link_id, owner.id)
+            assert error.value.orig.sqlstate == "55P03"
+            activating.rollback()
+
+        with Session(test_engine) as activating:
+            with pytest.raises(HTTPException) as error:
+                _editable_link_or_404(activating, link_id, owner.id)
+            assert error.value.status_code == 404
+    finally:
+        with test_engine.begin() as connection:
+            connection.execute(delete(User).where(User.id == owner_id))
 
 
 def test_list_filters_by_status_campaign_and_search(client, test_connection):

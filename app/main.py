@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_env
 from app.database import get_db
-from app.routes import api_router, events_router, redirect_router
+from app.routes import analytics_router, api_router, events_router, redirect_router
 from app.routes_bio import bio_router
 from app.routes_campaigns import campaigns_router
 from app.routes_public import public_bio_router
@@ -61,6 +61,7 @@ def health_check_db(db: Session = Depends(get_db)):
 
 
 app.include_router(api_router)
+app.include_router(analytics_router)
 app.include_router(campaigns_router)
 app.include_router(events_router)
 app.include_router(bio_router)

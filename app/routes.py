@@ -3,15 +3,16 @@ import logging
 import secrets
 import string
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import HTTPException, status, APIRouter, Query, Request, Depends, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.analytics import all_links_report, link_report, overview_report, report_range
 from app.auth.deps import get_current_user
 from app.auth.tokens import AuthenticatedUser
 from app.config import get_env
@@ -40,7 +41,9 @@ from app.schemas import (
     MeResponse,
     ShortLinkCreate,
     ShortLinkPatch,
-    LinkAnalyticResponse
+    AnalyticsOut,
+    AllLinksAnalyticsOut,
+    OverviewAnalyticsOut,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,6 +68,11 @@ CLICKS_30D_WINDOW = timedelta(days=30)
 api_router = APIRouter(
     prefix="/api/v1/links",
     tags=["Links"]
+)
+
+analytics_router = APIRouter(
+    prefix="/api/v1/analytics",
+    tags=["Analytics"],
 )
 
 events_router = APIRouter(
@@ -146,14 +154,19 @@ def _owned_link_or_404(db: Session, link_id: int, owner_id: str) -> ShortLink:
 
 
 def _editable_link_or_404(db: Session, link_id: int, owner_id: str) -> ShortLink:
-    """Fetch a link this creator may modify.
+    """Lock an owned, live link until the write transaction ends."""
+    link = db.scalar(
+        select(ShortLink)
+        .where(
+            ShortLink.id == link_id,
+            ShortLink.owner_id == uuid.UUID(owner_id),
+            ShortLink.status != "deleted",
+        )
+        # FOR NO KEY UPDATE serializes writers while allowing FK checks.
+        .with_for_update(key_share=True)
+    )
 
-    A soft-deleted link is gone from the management surface: it cannot be
-    edited, reactivated or deleted a second time.
-    """
-    link = _owned_link_or_404(db, link_id, owner_id)
-
-    if link.status == "deleted":
+    if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No short url found please type correct url",
@@ -496,10 +509,9 @@ def _set_link_status(
     current_user: AuthenticatedUser,
 ) -> LinkOut:
     """Move one link between the active and disabled states (FR-05)."""
-    link = _editable_link_or_404(db, link_id, current_user.id)
-    link.status = new_status
-
     try:
+        link = _editable_link_or_404(db, link_id, current_user.id)
+        link.status = new_status
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -551,17 +563,16 @@ def delete_short_link(
     blocks that referenced it are nulled in the same transaction, so a
     public page never renders a dead button.
     """
-    link = _editable_link_or_404(db, link_id, current_user.id)
-    link.status = "deleted"
-    link.deleted_at = datetime.now(timezone.utc)
-
-    db.execute(
-        update(BioBlock)
-        .where(BioBlock.short_link_id == link.id)
-        .values(short_link_id=None)
-    )
-
     try:
+        link = _editable_link_or_404(db, link_id, current_user.id)
+        link.status = "deleted"
+        link.deleted_at = datetime.now(timezone.utc)
+
+        db.execute(
+            update(BioBlock)
+            .where(BioBlock.short_link_id == link.id)
+            .values(short_link_id=None)
+        )
         db.commit()
     except SQLAlchemyError:
         db.rollback()
@@ -574,46 +585,68 @@ def delete_short_link(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@api_router.get(
-    "/{link_id}/analytics",
-    response_model= LinkAnalyticResponse
-)
+@api_router.get("/{link_id}/analytics", response_model=AnalyticsOut)
 def get_link_analytic(
-    link_id:int,
-    request: Request,
+    link_id: int,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
-):
-    link = db.scalar(
-        select(ShortLink).where(
-            ShortLink.id == link_id,
-            ShortLink.owner_id == uuid.UUID(current_user.id),
-        )
-    )
-
-    if not link:
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> AnalyticsOut:
+    """Return bounded, owner-only recorded-request analytics (FR-09)."""
+    dates = report_range(from_date, to_date)
+    try:
+        db.execute(text("SET LOCAL statement_timeout = '5s'"))
+        link = _owned_link_or_404(db, link_id, current_user.id)
+        return link_report(db, link, dates, include_bots)
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to load link analytics")
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No short url found please type correct url"
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not load analytics. Please retry.",
         )
 
-    statement = (
-        select(func.count())
-        .select_from(ClickEvents)
-        .where(ClickEvents.short_link_id == link_id)
-        .where(ClickEvents.deep_link_action.notin_(FUNNEL_ACTIONS))
-    )
+
+@analytics_router.get("/links", response_model=AllLinksAnalyticsOut)
+def get_all_links_analytics(
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> AllLinksAnalyticsOut:
+    """Aggregate the caller's current smart links using the per-link filters."""
+    dates = report_range(from_date, to_date)
+    try:
+        db.execute(text("SET LOCAL statement_timeout = '5s'"))
+        return all_links_report(db, uuid.UUID(current_user.id), dates, include_bots)
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to load all-links analytics")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not load analytics. Please retry.",
+        )
 
 
-    total_clicks = db.scalar(statement) or 0
-
-
-    return LinkAnalyticResponse(
-        short_code=link.short_code,
-        original_url=link.original_url,
-        total_clicks=total_clicks,
-        created_at=link.created_at,
-    )
+@analytics_router.get("/overview", response_model=OverviewAnalyticsOut)
+def get_analytics_overview(
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> OverviewAnalyticsOut:
+    """Current inventory and recorded activity for the creator home."""
+    try:
+        db.execute(text("SET LOCAL statement_timeout = '5s'"))
+        return overview_report(db, uuid.UUID(current_user.id))
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to load analytics overview")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not load analytics. Please retry.",
+        )
 
 
 @events_router.post("/beacon", status_code=status.HTTP_204_NO_CONTENT)
