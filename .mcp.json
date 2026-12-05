@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "landingfolio": {
+      "url": "https://mcp.landingfolio.com/mcp",
+      "headers": {
+        "Authorization": "Bearer lf_0940f9d43c0b260fc7baa07498536528"
+      }
+    }
+  }
+}
