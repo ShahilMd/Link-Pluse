@@ -27,6 +27,7 @@ class EnvLoader(BaseSettings):
     # accepts. Empty means no cross-origin request is allowed.
     BIO_EVENT_ORIGINS: str | None = None
 
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

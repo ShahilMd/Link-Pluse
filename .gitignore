@@ -18,6 +18,7 @@ __pycache__/
 .ruff_cache/
 .pytype/
 
+.mcp.json
 # Test and coverage output
 .coverage
 .coverage.*
@@ -60,6 +61,7 @@ Thumbs.db
 # docs/ is intentionally tracked: PRD, architecture, and the agent task plan
 # are the product's source of truth and must be versioned with the code.
 
+docs
 # Web application
 web/node_modules/
 web/.next/
