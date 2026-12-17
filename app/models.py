@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     Index,
     Integer,
+    LargeBinary,
     Text,
     String,
     UniqueConstraint,
@@ -28,6 +29,8 @@ class User(Base):
     """
 
     __tablename__ = "users"
+
+    workspace_preferences: Mapped[dict | None] = mapped_column(JSONB)
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
@@ -346,6 +349,7 @@ class BioProfile(Base):
     display_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
     bio: Mapped[str | None] = mapped_column(String(160), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    header: Mapped[dict | None] = mapped_column(JSONB)
 
     social_icons: Mapped[list[dict]] = mapped_column(
         JSONB,
@@ -517,3 +521,31 @@ class BioPageEvent(Base):
         nullable=False,
         server_default="false",
     )
+
+
+class BioMedia(Base):
+    __tablename__ = "bio_media"
+    __table_args__ = (
+        CheckConstraint(
+            "(content IS NULL) <> (cloudinary_url IS NULL)",
+            name="ck_bio_media_single_storage",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True,
+    )
+    content_type: Mapped[str] = mapped_column(String(16))
+    content: Mapped[bytes | None] = mapped_column(LargeBinary)
+    cloudinary_url: Mapped[str | None] = mapped_column(Text)
+
+
+class BioFormSubmission(Base):
+    __tablename__ = "bio_form_submissions"
+    __table_args__ = (UniqueConstraint("block_id", "email", name="uq_bio_form_email"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    block_id: Mapped[int] = mapped_column(ForeignKey("bio_blocks.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -41,6 +41,9 @@ SocialPlatform = Literal[
     "whatsapp",
     "email",
     "website",
+    "threads",
+    "snapchat",
+    "whatsapp_channel",
 ]
 
 SOCIAL_PLATFORMS: frozenset[str] = frozenset(get_args(SocialPlatform))
@@ -60,6 +63,15 @@ def _validate_public_url(value: str) -> str:
         own_hosts=_own_hosts(),
         max_length=get_env.MAX_URL_LENGTH,
     )
+
+
+def _validate_media_url(value: str) -> str:
+    base = (get_env.PUBLIC_BASE_URL or "").rstrip("/")
+    if base and re.fullmatch(
+        re.escape(base) + r"/api/v1/public/bio-media/[0-9a-f]{32}", value
+    ):
+        return value
+    return _validate_public_url(value)
 
 
 def _blank_to_none(value: str | None) -> str | None:
@@ -115,6 +127,20 @@ class ThemePresetOut(BaseModel):
     css_variables: dict[str, str]
 
 
+class BioHeader(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    layout: Literal["classic", "hero", "banner", "cutout", "shape"] = "classic"
+    banner_url: str | None = Field(default=None, max_length=2048)
+    name_font: Literal["theme", "geist", "manrope", "serif", "mono"] = "theme"
+    name_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+    @field_validator("banner_url")
+    @classmethod
+    def check_banner(cls, value: str | None) -> str | None:
+        return _validate_media_url(value) if value else None
+
+
 class BioProfileUpdate(BaseModel):
     """A create-or-update of the creator's page.
 
@@ -126,6 +152,7 @@ class BioProfileUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=60)
     bio: str | None = Field(default=None, max_length=160)
     avatar_url: str | None = None
+    header: BioHeader | None = None
     social_icons: list[SocialIcon] | None = Field(
         default=None,
         max_length=MAX_SOCIAL_ICONS,
@@ -149,7 +176,7 @@ class BioProfileUpdate(BaseModel):
         if not value:
             return None
 
-        return _validate_public_url(value)
+        return _validate_media_url(value)
 
     @field_validator("display_name", "bio", "seo_title", "seo_description")
     @classmethod
@@ -180,6 +207,7 @@ class BioProfileOut(BaseModel):
     display_name: str | None = None
     bio: str | None = None
     avatar_url: str | None = None
+    header: BioHeader | None = None
     social_icons: list[SocialIcon] = Field(default_factory=list)
     theme: BioTheme = Field(default_factory=BioTheme)
     seo_title: str | None = None
@@ -222,6 +250,9 @@ BLOCK_TYPES: frozenset[str] = frozenset(
         "video_embed",
         "social_icons",
         "divider",
+        "collection",
+        "product",
+        "form",
     }
 )
 
@@ -256,7 +287,8 @@ class ValidatedBlock:
 
 def _public_url(value: str, field: str) -> str:
     try:
-        return _validate_public_url(value)
+        return (_validate_media_url(value) if field in {"thumbnail", "image_url"}
+                else _validate_public_url(value))
     except validation.InvalidDestination as error:
         raise InvalidBlock(f"{field}: {error}") from error
 
@@ -334,6 +366,38 @@ def validate_block(
             short_link_id=None,
             payload=cleaned,
         )
+
+    if type in {"collection", "product", "form"}:
+        fields = {"description"}
+        if type == "collection":
+            fields.add("links")
+        _allowed_keys(type, body, fields)
+        label = _required_text({"title": title}, "title", max_length=120)
+        cleaned = {}
+        if body.get("description") is not None:
+            description = body["description"]
+            if not isinstance(description, str) or len(description.strip()) > 240:
+                raise InvalidBlock("Description must be 240 characters or fewer.")
+            cleaned["description"] = description.strip()
+        destination = None
+        if type == "collection":
+            links = body.get("links")
+            if not isinstance(links, list) or not 1 <= len(links) <= 20:
+                raise InvalidBlock("A collection needs 1 to 20 links.")
+            cleaned["links"] = []
+            for item in links:
+                if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+                    raise InvalidBlock("Each collection link needs a title and URL.")
+                _allowed_keys(type, item, {"title", "url"})
+                cleaned["links"].append({
+                    "title": _required_text(item, "title", max_length=120),
+                    "url": _public_url(item["url"], "url"),
+                })
+        elif type == "product":
+            if not url:
+                raise InvalidBlock("A product needs a destination URL.")
+            destination = _public_url(url, "url")
+        return ValidatedBlock(type, label, destination, None, cleaned)
 
     if type == "smart_link_ref":
         _allowed_keys(type, body, set())
@@ -512,6 +576,7 @@ class PublicBioOut(BaseModel):
     display_name: str | None = None
     bio: str | None = None
     avatar_url: str | None = None
+    header: BioHeader | None = None
     social_icons: list[SocialIcon] = Field(default_factory=list)
     seo_title: str | None = None
     seo_description: str | None = None

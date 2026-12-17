@@ -38,10 +38,25 @@ DESIGN_PRESETS = [
     "forest",
     "electric",
     "royal",
+    "clay-studio",
+    "voltage",
+    "blue-hour",
+    "lavender-haze",
+    "prism-tide",
+    "afterlight",
+    "signal-print",
+    "porcelain",
+    "juniper-press",
+    "ember-room",
 ]
 
 #: DESIGN_PLAN.md section 5: the free tier.
-DESIGN_FREE_PRESETS = {"paper", "midnight", "mint-fresh", "mono"}
+DESIGN_FREE_PRESETS = {
+    "paper", "midnight", "mint-fresh", "mono",
+    "clay-studio", "voltage", "blue-hour", "lavender-haze",
+    "prism-tide", "afterlight", "signal-print",
+    "porcelain", "juniper-press", "ember-room",
+}
 
 
 def _claim(client, username="shahil", **fields):
@@ -62,9 +77,9 @@ def _make_paid(test_connection, *, plan="creator", auth_user_id="auth-user-1"):
 # --- Registry -------------------------------------------------------------
 
 
-def test_the_gallery_ships_the_ten_design_presets():
+def test_the_gallery_ships_the_design_presets():
     assert list(PRESETS) == DESIGN_PRESETS
-    assert len(PRESETS) == 10
+    assert len(PRESETS) == 20
 
     names = {preset.id: preset.name for preset in PRESETS.values()}
 
@@ -150,11 +165,12 @@ def test_overrides_are_locked_on_the_free_plan(client):
     assert client.get("/api/v1/bio/profile").status_code == 404
 
 
-def test_a_free_preset_is_accepted_on_the_free_plan(client):
-    response = _claim(client, theme={"preset": "mint-fresh"})
+@pytest.mark.parametrize("preset_id", sorted(DESIGN_FREE_PRESETS))
+def test_a_free_preset_is_accepted_on_the_free_plan(client, preset_id):
+    response = _claim(client, theme={"preset": preset_id})
 
     assert response.status_code == 201, response.text
-    assert response.json()["theme"] == {"preset": "mint-fresh", "overrides": {}}
+    assert response.json()["theme"] == {"preset": preset_id, "overrides": {}}
 
 
 def test_a_paid_plan_can_use_every_preset(client, test_connection):

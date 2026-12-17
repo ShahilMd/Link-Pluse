@@ -17,14 +17,16 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
-from sqlalchemy import select
+from pydantic import BaseModel, EmailStr
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deeplink.detect import classify_client
-from app.models import BioBlock, BioProfile, BioPageEvent, ShortLink, User
-from app.ratelimit import BIO_EVENT_LIMITER
+from app.models import BioBlock, BioFormSubmission, BioProfile, BioPageEvent, ShortLink, User
+from app.ratelimit import BIO_EVENT_LIMITER, SlidingWindowLimiter
 from app.routes import public_base_url
 from app.schemas_bio import (
     PublicBioBlock,
@@ -36,6 +38,7 @@ from app.themes import PAID_PLANS, BioTheme, resolve_theme
 from app.visitor import client_key, country_from, referrer_host
 
 logger = logging.getLogger(__name__)
+FORM_LIMITER = SlidingWindowLimiter(limit=10, window_seconds=60)
 
 public_bio_router = APIRouter(
     prefix="/api/v1/public/bio",
@@ -178,21 +181,24 @@ def read_public_page(
 
     plan = db.scalar(select(User.plan).where(User.id == profile.owner_id)) or "free"
 
+    theme = BioTheme.model_validate(profile.theme)
+
     return PublicBioOut(
         username=profile.username,
         display_name=profile.display_name,
         bio=profile.bio,
         avatar_url=profile.avatar_url,
+        header=profile.header,
         social_icons=profile.social_icons or [],
         seo_title=profile.seo_title,
         seo_description=profile.seo_description,
-        theme=_theme_out(BioTheme.model_validate(profile.theme)),
+        theme=_theme_out(theme),
         blocks=_public_blocks(
             db,
             profile,
             public_base_url(request),
         ),
-        show_badge=plan not in PAID_PLANS,
+        show_badge=plan not in PAID_PLANS or theme.overrides.show_badge is True,
     )
 
 
@@ -288,3 +294,50 @@ def record_block_click(
         _record_event(db, profile, request, "block_click", block.id)
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class FormSubmissionIn(BaseModel):
+    email: EmailStr
+
+
+@public_bio_router.post("/{username}/forms/{block_id}/submissions", status_code=204)
+def submit_form(
+    request: Request,
+    body: FormSubmissionIn,
+    block_id: int = Path(ge=1, le=2147483647),
+    username: str = Path(min_length=1, max_length=40),
+    db: Session = Depends(get_db),
+) -> Response:
+    if not FORM_LIMITER.allow(client_key(request)):
+        raise HTTPException(429, "Please try again in a minute.")
+    try:
+        block = db.scalar(
+            select(BioBlock.id)
+            .join(BioProfile, BioBlock.profile_id == BioProfile.id)
+            .where(
+                BioProfile.username == username,
+                BioProfile.status == "published",
+                BioBlock.id == block_id,
+                BioBlock.type == "form",
+                BioBlock.is_visible.is_(True),
+            )
+            .with_for_update(of=BioBlock)
+        )
+        if block is not None:
+            count = db.scalar(
+                select(func.count()).select_from(BioFormSubmission)
+                .where(BioFormSubmission.block_id == block)
+            )
+            if count >= 1000:
+                raise HTTPException(409, "This form has reached its submission limit.")
+            db.execute(
+                insert(BioFormSubmission)
+                .values(block_id=block, email=body.email.lower())
+                .on_conflict_do_nothing(constraint="uq_bio_form_email")
+            )
+            db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Could not store bio form submission")
+        raise HTTPException(503, "Could not submit the form. Please retry.")
+    return Response(status_code=204)

@@ -51,7 +51,8 @@ Constraints: ≤50 blocks per page, ordering via explicit `sort_order`, soft `is
     "background": {"type": "gradient", "from": "#0f172a", "to": "#312e81"},
     "button": {"style": "filled", "radius": "full", "shadow": "soft"},
     "colors": {"bg": null, "button_bg": null, "button_text": null, "text": null, "accent": null},
-    "font": "inter"
+    "font": "inter",
+    "show_badge": true
   }
 }
 ```
@@ -60,12 +61,13 @@ Constraints: ≤50 blocks per page, ordering via explicit `sort_order`, soft `is
 - `button.style`: `filled | outline | soft-shadow | hard-shadow | glass`
 - `button.radius`: `none | sm | md | full`
 - `font`: from a curated list of 6 (see DESIGN_PLAN.md); system-font fallbacks mandatory.
+- `show_badge`: paid pages can opt in to the LinkPulse footer. Free pages always show it.
 
 > **Applied in v1 (TASK-BIO-03).** The validator lives in `app/themes.py`; the API exports its contract to `schemas/bio-theme.schema.json`. `background.type` accepts `solid` and `gradient` only — `image` and `animated` are deferred (storage and a motion budget) and answer `422`. Overrides are a paid feature, and every resolved theme must clear WCAG AA 4.5:1 for body text and button labels or the save is refused.
 
-### 3.2 Preset gallery (v1 ships 10, defined in code — see DESIGN_PLAN.md §5)
+### 3.2 Preset gallery (20 options, defined in code — see DESIGN_PLAN.md §5)
 
-Free tier: 4 presets, overrides locked (preset fields only). Paid: all 10 + overrides + custom colors.
+Free tier: 14 presets with preset tokens. Paid: all 20 presets, overrides, and custom colors.
 
 ### 3.3 Rendering contract
 

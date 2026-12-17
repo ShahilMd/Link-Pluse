@@ -1,3 +1,4 @@
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,9 +29,24 @@ class EnvLoader(BaseSettings):
     BIO_EVENT_ORIGINS: str | None = None
 
 
+    CLOUDINARY_CLOUD_NAME: str | None = Field(
+        default=None, validation_alias=AliasChoices("CLOUDINARY_CLOUD_NAME", "CLOUD_NAME"),
+    )
+    CLOUDINARY_API_KEY: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("CLOUDINARY_API_KEY", "CLOUD_API_KEY"),
+    )
+    CLOUDINARY_API_SECRET: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("CLOUDINARY_API_SECRET", "CLOUD_API_SECRET"),
+    )
+    CLOUDINARY_URL: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("CLOUDINARY_URL", "CLOUD_API_ENVIROMENT_VARIABLE"),
+    )
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
     )
 
     def bio_event_origins(self) -> list[str]:

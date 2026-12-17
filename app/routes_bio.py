@@ -10,19 +10,21 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.analytics import report_range
+from app.analytics_csv import report_csv
 from app.bio_analytics import bio_report
 from app.auth.deps import get_current_user
 from app.auth.tokens import AuthenticatedUser
 from app.database import get_db
-from app.models import BioBlock, BioProfile, ShortLink, User
+from app.models import BioBlock, BioFormSubmission, BioProfile, ShortLink, User
 from app.schemas import BioAnalyticsOut
 from app.schemas_bio import (
     MAX_BLOCKS,
@@ -143,6 +145,9 @@ def _apply_changes(
         if field in provided:
             setattr(profile, field, getattr(payload, field))
 
+    if "header" in provided:
+        profile.header = payload.header.model_dump() if payload.header else None
+
     if "social_icons" in provided:
         profile.social_icons = [
             icon.model_dump() for icon in (payload.social_icons or [])
@@ -165,6 +170,7 @@ def _profile_out(
         display_name=profile.display_name,
         bio=profile.bio,
         avatar_url=profile.avatar_url,
+        header=profile.header,
         social_icons=[
             SocialIcon(**icon) for icon in (profile.social_icons or [])
         ],
@@ -574,7 +580,7 @@ def list_themes():
     """Return the preset gallery.
 
     Public on purpose: the editor, the marketing gallery and the public
-    renderer all read the same ten presets from this one place.
+    renderer all read the same presets from this one place.
     """
     return preset_catalogue()
 
@@ -788,3 +794,75 @@ def get_bio_analytics(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not load analytics. Please retry.",
         )
+
+
+@bio_router.get("/analytics.csv", response_class=Response)
+def download_bio_analytics(
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> Response:
+    report = get_bio_analytics(db, current_user, from_date, to_date, include_bots)
+    return report_csv(report, "bio-analytics.csv")
+
+
+class FormSubmissionOut(BaseModel):
+    id: int
+    email: str
+    created_at: datetime
+
+
+def _owned_form_block(db: Session, block_id: int, user: AuthenticatedUser) -> int:
+    owned = db.scalar(
+        select(BioBlock.id)
+        .join(BioProfile, BioBlock.profile_id == BioProfile.id)
+        .where(BioBlock.id == block_id, BioProfile.owner_id == _owner_id(user))
+    )
+    if owned is None:
+        raise HTTPException(404, BLOCK_NOT_FOUND_MESSAGE)
+    return owned
+
+
+@bio_router.get("/forms/{block_id}/submissions", response_model=list[FormSubmissionOut])
+def read_form_submissions(
+    block_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    after_id: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+) -> list[FormSubmissionOut]:
+    owned = _owned_form_block(db, block_id, current_user)
+    rows = db.scalars(
+        select(BioFormSubmission)
+        .where(BioFormSubmission.block_id == owned, BioFormSubmission.id > after_id)
+        .order_by(BioFormSubmission.id)
+        .limit(limit)
+    )
+    return [FormSubmissionOut(id=row.id, email=row.email, created_at=row.created_at) for row in rows]
+
+
+@bio_router.delete("/forms/{block_id}/submissions/{submission_id}", status_code=204)
+def delete_form_submission(
+    block_id: int,
+    submission_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> Response:
+    owned = _owned_form_block(db, block_id, current_user)
+    row = db.scalar(
+        select(BioFormSubmission).where(
+            BioFormSubmission.block_id == owned, BioFormSubmission.id == submission_id
+        )
+    )
+    if row is None:
+        raise HTTPException(404, "Submission not found.")
+    try:
+        db.delete(row)
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Could not delete bio form submission")
+        raise HTTPException(503, "Could not delete the submission. Please retry.")
+    return Response(status_code=204)

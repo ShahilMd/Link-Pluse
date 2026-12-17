@@ -12,6 +12,7 @@ from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.analytics_csv import report_csv
 from app.analytics import all_links_report, link_report, overview_report, report_range
 from app.auth.deps import get_current_user
 from app.auth.tokens import AuthenticatedUser
@@ -629,6 +630,31 @@ def get_all_links_analytics(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not load analytics. Please retry.",
         )
+
+
+@api_router.get("/{link_id}/analytics.csv", response_class=Response)
+def download_link_analytics(
+    link_id: int,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> Response:
+    report = get_link_analytic(link_id, db, current_user, from_date, to_date, include_bots)
+    return report_csv(report, f"link-{link_id}.csv")
+
+
+@analytics_router.get("/links.csv", response_class=Response)
+def download_all_links_analytics(
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> Response:
+    report = get_all_links_analytics(db, current_user, from_date, to_date, include_bots)
+    return report_csv(report, "links.csv")
 
 
 @analytics_router.get("/overview", response_model=OverviewAnalyticsOut)

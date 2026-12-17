@@ -62,7 +62,7 @@ The most-seen surface of the product — design it like a product, not an error 
 - ≤50 KB, inline everything, renders < 200 ms. Free-tier badge: 12px "by LinkPulse" bottom-center.
 - `prefers-color-scheme` supported via CSS only.
 
-## 5. Bio page preset themes (v1 ships these 10)
+## 5. Bio page preset themes
 
 Each preset is a complete token set consumed by the CSS-variable theme engine (BIO_PAGES.md §3.3).
 
@@ -78,8 +78,18 @@ Each preset is a complete token set consumed by the CSS-variable theme engine (B
 | 8 | **Forest** | `#10231A` solid | outline `#9FE6B8` | earthy, sustainable brands |
 | 9 | **Electric** | `#0B0D12` solid + neon grid pattern | filled `#C8F542`, black text | gaming/tech |
 | 10 | **Royal** | `#1E1145 → #3B1D78` gradient | filled `#F5C542`, md radius | luxe, premium |
+| 11 | **Clay Studio** | `#FFF1DB → #EDBB9F` gradient | soft shadow, terracotta, md radius | warm editorial |
+| 12 | **Voltage** | `#191130` + grid | hard shadow, citron, square corners | bold creator |
+| 13 | **Blue Hour** | `#141B44 → #315B9E` gradient | glass, sky blue, pill radius | dusk portfolio |
+| 14 | **Lavender Haze** | `#F1EAFF → #FCE8F0` gradient | plum outline, pill radius | soft studio |
+| 15 | **Prism Tide** | teal gradient and tidal contours | aqua glass, pill radius | fluid |
+| 16 | **Afterlight** | violet gradient and colored halo | lavender, soft shadow | atmospheric |
+| 17 | **Signal Print** | violet and angled stripes | pink, hard shadow, square corners | graphic |
+| 18 | **Porcelain** | ivory | blue outline, md radius | editorial |
+| 19 | **Juniper Press** | green with printed dots | pale green, sm radius | botanical |
+| 20 | **Ember Room** | deep red gradient and amber halo | apricot, soft shadow | warm |
 
-Free tier: Paper, Midnight, Mint Fresh, Mono. Contrast: every preset's text-on-bg and text-on-button pairs must score ≥ 4.5:1 (AA) — verify in the theme registry unit test.
+Free tier: Paper, Midnight, Mint Fresh, Mono, Clay Studio, Voltage, Blue Hour, Lavender Haze, Prism Tide, Afterlight, Signal Print, Porcelain, Juniper Press, and Ember Room. Contrast: every preset's text-on-bg and text-on-button pairs must score ≥ 4.5:1 (AA) — verify in the theme registry unit test.
 
 ## 6. Bio editor experience
 

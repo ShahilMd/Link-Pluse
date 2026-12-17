@@ -207,3 +207,45 @@ def test_database_failure_rolls_back(client, monkeypatch):
     assert response.json()["detail"] == "Could not load analytics. Please retry."
     monkeypatch.setattr(routes_campaigns, "campaign_report", original)
     assert client.get(f"{BASE}/report").status_code == 200
+
+
+@pytest.mark.parametrize("include_bots", [False, True])
+def test_campaign_csv_matches_report_and_escapes_formula_fields(
+    client, test_connection, include_bots,
+):
+    import csv
+    from io import StringIO
+
+    campaign = _campaign(client, "=Launch")
+    link = _link(client, campaign["id"])
+    idle = _link(client, campaign["id"])
+    test_connection.execute(update(ShortLink).where(ShortLink.id == link["id"]).values(title="@Offer"))
+    _event(test_connection, link, referrer_host="example.net", source_app="instagram",
+           deep_link_action="android_intent")
+    _event(test_connection, link, referrer_host="example.net", source_app="instagram", is_bot=True)
+    _event(test_connection, link, deep_link_action="web_fallback")
+    filters = {**DATES, "include_bots": include_bots}
+    report = _report(client, campaign, **filters)
+    response = client.get(f"{BASE}/{campaign['id']}/report.csv", params=filters)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["cache-control"] == "no-store"
+    rows = list(csv.reader(StringIO(response.text)))
+    start = next(i for i, row in enumerate(rows) if row[:2] == ["date", "link/page"])
+    daily = rows[start + 1:start + 4]
+    assert [int(row[2]) for row in daily] == [day["clicks"] for day in report["daily"]]
+    assert daily[0][1:] == ["'=Launch", str(report["total_clicks"]), "1", "instagram", "0.0"]
+    assert daily[1][2:] == ["0", "0", "", ""]
+    assert [int(row[0]) for row in rows[-2:]] == [link["id"], idle["id"]]
+    assert rows[-2][2] == "'@Offer"
+    assert rows[-1][-1] == "0"
+
+
+def test_campaign_csv_is_private(client_factory):
+    owner = client_factory(user_id="csv-owner", email="owner@links.test")
+    other = client_factory(user_id="csv-other", email="other@links.test")
+    campaign = _campaign(owner, "Owned CSV")
+    assert other.get(f"{BASE}/{campaign['id']}/report.csv").status_code == 404
+    own_csv = owner.get(f"{BASE}/report.csv")
+    assert own_csv.status_code == 200
+    assert "All campaigns" in own_csv.text
