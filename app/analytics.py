@@ -196,6 +196,28 @@ _OVERVIEW_SQL = _owner_report_sql(overview=True)
 _CAMPAIGN_SQL = _owner_report_sql(overview=False, campaign=True)
 
 
+# The export augments the same campaign statement with untruncated daily
+# dimensions and funnel counts. Every row uses the same report snapshot.
+_CAMPAIGN_EXPORT_SQL = text(_CAMPAIGN_SQL.text + """
+    UNION ALL
+    SELECT 'export_day', timezone('Asia/Kolkata', clicked_at)::date::text,
+           count(DISTINCT referrer_host),
+           count(*) FILTER (WHERE deep_link_action IN ('android_intent', 'ios_interstitial')),
+           NULL, NULL, NULL
+    FROM clicks GROUP BY 2
+    UNION ALL
+    SELECT 'export_fallback', timezone('Asia/Kolkata', clicked_at)::date::text,
+           count(*), 0, NULL, NULL, NULL
+    FROM filtered WHERE deep_link_action = 'web_fallback' GROUP BY 2
+    UNION ALL
+    (SELECT DISTINCT ON (day) 'export_source', day, 0, 0, NULL, source_app, NULL
+    FROM (
+        SELECT timezone('Asia/Kolkata', clicked_at)::date::text AS day, source_app, count(*) AS n
+        FROM clicks WHERE source_app IS NOT NULL GROUP BY 1, 2
+    ) sources ORDER BY day, n DESC, source_app)
+""")
+
+
 def link_report(
     db: Session,
     link: ShortLink,
@@ -352,12 +374,27 @@ def campaign_report(
     limit: int,
 ) -> CampaignAnalyticsOut:
     """Report current campaign membership, not historical event attribution."""
+    rows = _campaign_rows(db, owner_id, campaign_id, dates, include_bots, after_id, limit)
+    return _campaign_result(rows, campaign_id, dates, include_bots, limit)
+
+
+def _campaign_rows(
+    db: Session, owner_id: UUID, campaign_id: int | None,
+    dates: tuple[date, date, datetime, datetime], include_bots: bool,
+    after_id: int, limit: int, *, export: bool = False,
+) -> Sequence[Row]:
     _, _, utc_start, utc_end = dates
-    rows = db.execute(_CAMPAIGN_SQL, {
+    return db.execute(_CAMPAIGN_EXPORT_SQL if export else _CAMPAIGN_SQL, {
         "owner_id": owner_id, "campaign_id": campaign_id,
         "start": utc_start, "end": utc_end, "include_bots": include_bots,
         "rank_limit": TOP_LIMIT, "after_id": after_id, "page_size": limit + 1,
     }).all()
+
+
+def _campaign_result(
+    rows: Sequence[Row], campaign_id: int | None,
+    dates: tuple[date, date, datetime, datetime], include_bots: bool, limit: int,
+) -> CampaignAnalyticsOut:
     # Resolve campaign ownership and metadata in the same statement snapshot.
     # A missing campaign and a campaign of another user look identical.
     campaign = next((row for row in rows if row.kind == "campaign"), None)
@@ -387,3 +424,25 @@ def campaign_report(
         top_links=_ranked_links(rows),
         links=page, next_after_id=page[-1].id if len(members) > limit else None,
     )
+
+
+def campaign_export(
+    db: Session, owner_id: UUID, campaign_id: int | None,
+    dates: tuple[date, date, datetime, datetime], include_bots: bool,
+) -> tuple[CampaignAnalyticsOut, list[tuple]]:
+    limit = 1000
+    rows = _campaign_rows(db, owner_id, campaign_id, dates, include_bots, 0, limit, export=True)
+    report = _campaign_result(rows, campaign_id, dates, include_bots, limit)
+    if report.next_after_id is not None:
+        raise HTTPException(status_code=422, detail="CSV export supports at most 1000 campaign links.")
+
+    days = {row.label: (row.clicks, row.attempts) for row in rows if row.kind == "export_day"}
+    fallbacks = {row.label: row.clicks for row in rows if row.kind == "export_fallback"}
+    sources = {row.label: row.short_code for row in rows if row.kind == "export_source"}
+    daily = []
+    for day in report.daily:
+        label = day.date.isoformat()
+        referrers, attempts = days.get(label, (0, 0))
+        estimate = round(100 * max(0, attempts - fallbacks.get(label, 0)) / attempts, 2) if attempts else None
+        daily.append((label, day.clicks, referrers, sources.get(label), estimate))
+    return report, daily

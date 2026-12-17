@@ -69,6 +69,7 @@ operation rolls back. The combined list accepts up to 10,000 distinct IDs.
 | GET | `/campaigns/{id}/report` | `CampaignAnalyticsOut` | same date/bot filters; `after_id`, `limit` |
 | GET | `/campaigns/report` | `CampaignAnalyticsOut` for all current campaigns | same |
 | GET | `/campaigns/{id}/report.csv` | CSV download | same (FR-10 safety rules) |
+| GET | `/campaigns/report.csv` | CSV download for all owned campaigns | same |
 | GET | `/analytics/links` | `AllLinksAnalyticsOut` | same per-link date and bot filters |
 | GET | `/analytics/overview` | `OverviewAnalyticsOut` | fixed last 30 calendar days, excludes known bots |
 
@@ -87,6 +88,14 @@ operation rolls back. The combined list accepts up to 10,000 distinct IDs.
   "definitions": {"total_clicks": "Recorded redirect requests, excluding known bots…"}
 }
 ```
+
+Campaign CSV endpoints accept the JSON report's `from`, `to`, and
+`include_bots` filters. They include report metadata, one row per local day,
+and the current campaign members, including links with zero clicks.
+Exports over 1,000 members return 422. A missing or foreign campaign returns 404.
+Daily unique referrer hosts exclude unknowns. The top source app is the most
+frequent known app, with ties sorted by name. Days with no routing attempts
+leave the routing estimate blank.
 
 ### AN-02a/b implemented contracts
 
@@ -159,9 +168,8 @@ click_events.campaign_id. Deleted and ownerless links are excluded; disabled
 links retain history. Campaign and link owner are checked within the same
 SQL snapshot. A missing or inaccessible single campaign returns the same
 404. Empty valid scopes return zero-filled reports. The 5s timeout and
-generic DB-error rollback behavior are unchanged; CSV and global error
-envelope normalization remain pending. See BACKEND_STATUS.md for the
-live PostgreSQL SQL smoke evidence and pending guarded integration verification.
+generic DB-error rollback behavior apply to JSON and CSV. Global error
+envelope normalization remains pending. See BACKEND_STATUS.md for verification evidence.
 
 ## 6. Bio pages (`/bio`)
 

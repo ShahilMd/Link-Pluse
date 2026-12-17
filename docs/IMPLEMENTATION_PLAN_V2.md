@@ -135,7 +135,7 @@ Collision retry, trusted origin, URL validation policy, migration checks, CI. **
 - **Depends-on:** AN-01. `/links/{id}/analytics`, `/analytics/overview`, `/bio/analytics`, campaign report (FR-09/10) with the `AnalyticsOut` contract and definitions block.
 - **Accept:** zero-filled daily series; Asia/Kolkata half-open boundaries tested at midnight edge; top-N breakdowns bounded; 5s statement timeout enforced.
 
-- **Slice checkpoints:** AN-02a per-link report (previous session evidence); AN-02b all-links + overview and AN-02c single/all-campaign reports implemented and passed live PostgreSQL empty/populated SQL smoke checks (guarded HTTP/auth integration gate pending); AN-02d bio report implemented and passed live populated PostgreSQL SQL smoke checks (guarded HTTP/auth integration pending). Next AN-03 CSV export. See `BACKEND_STATUS.md` for current verification and UI coverage.
+- **Slice checkpoints:** AN-02a per-link report (previous session evidence); AN-02b all-links + overview and AN-02c single/all-campaign reports implemented and passed live PostgreSQL empty/populated SQL smoke checks (guarded HTTP/auth integration gate pending); AN-02d bio report implemented and passed live populated PostgreSQL SQL smoke checks (guarded HTTP/auth integration pending). AN-03 campaign CSV backend endpoints are implemented. Dashboard download integration remains open. See `BACKEND_STATUS.md` for current verification and UI coverage.
 
 ### TASK-AN-03 — CSV export v2
 - **Depends-on:** AN-02. Columns + header metadata per ANALYTICS_SPEC §5; formula-injection protection.

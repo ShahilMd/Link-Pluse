@@ -7,6 +7,13 @@ status note supplements the recovered API_SPEC, ANALYTICS_SPEC, PRD and
 IMPLEMENTATION_PLAN_V2 rather than replacing them. AN-02b also reads the current local React workspace at
 `/home/shahil/Coding/linkpluse_web` (OverviewPage, AnalyticsPage and analytics-model).
 
+## Latest checkpoint
+
+AN-03 campaign CSV backend endpoints are implemented for a single campaign
+and all owned campaigns. The guarded PostgreSQL suite passed 429 tests,
+including report parity, bot filtering, formula escaping, and ownership.
+The dashboard download integration and AN-04 event retention remain open.
+
 ## Dashboard/API coverage
 
 "Present" means routes exist in source and relevant tests exist, not a public

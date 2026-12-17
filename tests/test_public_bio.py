@@ -218,6 +218,14 @@ def test_the_free_tier_carries_the_badge_and_paid_does_not(
     assert _public(anonymous_client).json()["show_badge"] is False
 
 
+    response = client.put(
+        "/api/v1/bio/profile",
+        json={"theme": {"preset": "midnight", "overrides": {"show_badge": True}}},
+    )
+    assert response.status_code == 200, response.text
+    assert _public(anonymous_client).json()["show_badge"] is True
+
+
 # --- Page views -----------------------------------------------------------
 
 

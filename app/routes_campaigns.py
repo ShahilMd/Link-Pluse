@@ -7,8 +7,9 @@ sets the reference to NULL, so no link is ever lost with its group.
 
 import logging
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -16,7 +17,8 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.analytics import campaign_report, report_range
+from app.analytics import campaign_export, campaign_report, report_range
+from app.analytics_csv import campaign_csv
 from app.auth.deps import get_current_user
 from app.auth.tokens import AuthenticatedUser
 from app.database import get_db
@@ -237,11 +239,17 @@ def _campaign_report(
     limit: int,
 ) -> CampaignAnalyticsOut:
     dates = report_range(from_date, to_date)
-    try:
-        db.execute(text("SET LOCAL statement_timeout = '5s'"))
+    with _report_transaction(db):
         return campaign_report(
             db, uuid.UUID(current_user.id), campaign_id, dates, include_bots, after_id, limit,
         )
+
+
+@contextmanager
+def _report_transaction(db: Session) -> Iterator[None]:
+    try:
+        db.execute(text("SET LOCAL statement_timeout = '5s'"))
+        yield
     except SQLAlchemyError:
         db.rollback()
         logger.exception("Failed to load campaign analytics")
@@ -278,3 +286,42 @@ def get_campaign_report(
 ) -> CampaignAnalyticsOut:
     """Report one owned campaign; totals are independent of member pagination."""
     return _campaign_report(db, current_user, campaign_id, from_date, to_date, include_bots, after_id, limit)
+
+
+
+@campaigns_router.get("/report.csv", response_class=Response)
+def download_all_campaigns_report(
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> Response:
+    return _download_campaign_report(db, current_user, None, from_date, to_date, include_bots)
+
+
+@campaigns_router.get("/{campaign_id}/report.csv", response_class=Response)
+def download_campaign_report(
+    campaign_id: int = Path(ge=1, le=2147483647),
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
+    include_bots: bool = Query(default=False),
+) -> Response:
+    return _download_campaign_report(db, current_user, campaign_id, from_date, to_date, include_bots)
+
+
+def _download_campaign_report(
+    db: Session, current_user: AuthenticatedUser, campaign_id: int | None,
+    from_date: date | None, to_date: date | None, include_bots: bool,
+) -> Response:
+    dates = report_range(from_date, to_date)
+    with _report_transaction(db):
+        report, daily = campaign_export(db, uuid.UUID(current_user.id), campaign_id, dates, include_bots)
+    filename = f"campaign-{campaign_id}.csv" if campaign_id is not None else "campaigns.csv"
+    return Response(
+        campaign_csv(report, daily),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )

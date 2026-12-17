@@ -231,6 +231,18 @@
           ],
           "default": null,
           "title": "Font"
+        },
+        "show_badge": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Show Badge"
         }
       },
       "title": "ThemeOverrides",
@@ -252,7 +264,17 @@
         "candy",
         "forest",
         "electric",
-        "royal"
+        "royal",
+        "clay-studio",
+        "voltage",
+        "blue-hour",
+        "lavender-haze",
+        "prism-tide",
+        "afterlight",
+        "signal-print",
+        "porcelain",
+        "juniper-press",
+        "ember-room"
       ],
       "default": "midnight",
       "title": "Preset"
